@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Noda",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "identifier": "com.noda.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -33,6 +33,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -40,5 +41,13 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IHJzaWduIGVuY3J5cHRlZCBzZWNyZXQga2V5ClJXUlRZMEl5cmhvbkdjL3IrVG9MNUZCRXpVb3NOLzFzVXNmTFNUWlpBWkR6RFJJN0ZYWUFBQkFBQUFBQUFBQUFBQUlBQUFBQUc3ZUhBNVRUOXoyWkN3N3RrdzlDeGRRWnFiaGRldmFzTEVJcWZvNGdGTmRHVW5zTDNNTXBPR3RTeFBuM3g3eHFDRGU3S25telNYQlpXclNnbzJUNGl0MC9uYlNkQWRYdzFJVE9FM0pLV2FoVXJsUm5vMHpmS3gyV28xdjRpdHlGdWFiUDE5OVN0Y0E9Cg==",
+      "endpoints": [
+        "https://github.com/poopy-pants/noda-app/releases/latest/download/latest.json"
+      ]
+    }
   }
 }
