@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, X } from 'lucide-react'
-import { flushAutosave } from '../store/store'
+import { flushAutosave, useStore } from '../store/store'
 
 /**
  * When the desktop app opens, ask GitHub (poopy-pants/noda-app releases) whether a newer Noda exists.
@@ -17,7 +17,11 @@ type Phase =
   | { kind: 'restarting' }
   | { kind: 'error'; message: string }
 
-const isDesktop = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+export const isDesktop = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
+const CHECK_EVENT = 'noda:check-updates'
+/** Ask GitHub right now and report the result (used by the “Check for updates” button). */
+export const checkForUpdatesNow = () => window.dispatchEvent(new Event(CHECK_EVENT))
 
 export function UpdatePrompt() {
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
@@ -26,20 +30,34 @@ export function UpdatePrompt() {
   useEffect(() => {
     if (!isDesktop) return
     let cancelled = false
-    const t = window.setTimeout(async () => {
+    const run = async (manual: boolean) => {
+      const toast = useStore.getState().showToast
+      if (manual) toast('Checking GitHub for updates…')
       try {
         const { check } = await import('@tauri-apps/plugin-updater')
         const found = await check({ timeout: 15000 })
-        if (cancelled || !found) return
-        update.current = found
-        setPhase({ kind: 'available' })
-      } catch {
-        // offline, GitHub unreachable or no release published yet: just carry on quietly
+        if (cancelled) return
+        if (found) {
+          update.current = found
+          useStore.getState().setUI({ toast: null })
+          setPhase({ kind: 'available' })
+        } else if (manual) {
+          const { getVersion } = await import('@tauri-apps/api/app')
+          toast(`You have the latest version (Noda ${await getVersion()})`)
+        }
+      } catch (err) {
+        // On launch stay quiet (offline, GitHub unreachable…); when asked, say what happened.
+        console.warn('Update check failed:', err)
+        if (manual && !cancelled) toast('Couldn’t check for updates — no update file on GitHub yet, or you’re offline')
       }
-    }, 1200)
+    }
+    const t = window.setTimeout(() => run(false), 1200)
+    const onManual = () => run(true)
+    window.addEventListener(CHECK_EVENT, onManual)
     return () => {
       cancelled = true
       window.clearTimeout(t)
+      window.removeEventListener(CHECK_EVENT, onManual)
     }
   }, [])
 

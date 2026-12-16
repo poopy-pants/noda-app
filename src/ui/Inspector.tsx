@@ -10,6 +10,7 @@ import { getCurrentLayout } from '../layout/current'
 import { MARKER_GROUPS, MarkerIcon, STICKERS, StickerArt } from '../markers/markers'
 import { Caption, ColorButton, Row, Section, Segmented, Select, Toggle } from './controls'
 import { PaletteStrip, STRUCTURES, StructureThumb, ThemeThumb } from './thumbs'
+import { checkForUpdatesNow, isDesktop } from './UpdatePrompt'
 
 const SHAPES: { value: ShapeId; label: React.ReactNode; title: string }[] = [
   { value: 'rounded', label: <Square size={14} className="rounded" />, title: 'Rounded rectangle' },
@@ -462,7 +463,30 @@ function MapTab({ openPicker }: { openPicker: (k: 'structure' | 'palette') => vo
         />
         <Caption>Switches the app and the map together, so the map background always matches.</Caption>
       </Section>
+
+      {isDesktop && <UpdatesSection />}
     </>
+  )
+}
+
+function UpdatesSection() {
+  const [version, setVersion] = useState('')
+  useEffect(() => {
+    import('@tauri-apps/api/app').then(({ getVersion }) => getVersion().then(setVersion)).catch(() => {})
+  }, [])
+  return (
+    <Section title="Updates">
+      <Row label={version ? `Noda ${version}` : 'Noda'}>
+        <button
+          className="h-7 rounded-md border border-ui-border px-2.5 text-[12px] text-ui-muted hover:bg-ui-hover hover:text-ui-text"
+          onClick={checkForUpdatesNow}
+          data-testid="check-updates"
+        >
+          Check for updates
+        </button>
+      </Row>
+      <Caption>Noda also checks GitHub for a newer version each time it opens.</Caption>
+    </Section>
   )
 }
 

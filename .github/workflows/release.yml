@@ -53,11 +53,27 @@ jobs:
       - name: Install frontend dependencies
         run: npm install
 
+      - name: Check the update signing key is set
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret is missing, so this release can't be offered as an in-app update. Add the contents of keys/noda-updater.key under Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+
       - name: Build and create GitHub Release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs each update so installed copies of Noda trust it. Add the contents of keys/noda-updater.key
+          # as a repository secret named TAURI_SIGNING_PRIVATE_KEY (Settings → Secrets and variables → Actions).
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
+          # latest.json is what the app reads on launch to find out whether a newer version exists
+          includeUpdaterJson: true
           tagName: ${{ github.ref_name }}
           releaseName: 'Noda ${{ github.ref_name }}'
           releaseBody: 'Download the installer for your operating system below.'
