@@ -1,5 +1,5 @@
 import type { MapFile, MapSettings, NodeItem, Sheet, StructureId } from './types'
-import { themeById } from './themes'
+import { luminance, themeById } from './themes'
 
 let counter = 0
 export const uid = (prefix = 'n') =>
@@ -92,6 +92,45 @@ export function normalizeFile(raw: unknown): MapFile {
   })
   const active = sheets.find((s) => s.id === r.activeSheetId) ? r.activeSheetId! : sheets[0].id
   return { app: 'noda', version: 1, title: r.title ?? 'Untitled Map', sheets, activeSheetId: active }
+}
+
+// ---------- light / dark ----------
+/** Each map theme's partner for the other appearance, so the canvas always matches light or dark mode. */
+const COUNTERPART: Record<string, string> = {
+  'minimal-light': 'midnight-dark',
+  'midnight-dark': 'minimal-light',
+  'warm-paper': 'cocoa',
+  cocoa: 'warm-paper',
+  blueprint: 'minimal-light',
+}
+
+/** Returns settings whose theme (and custom background) suit the given appearance; same object if already fine. */
+export function settingsForMode(settings: MapSettings, dark: boolean): MapSettings {
+  const from = themeById(settings.themeId)
+  const bgMismatch = !!settings.background && luminance(settings.background) < 0.3 !== dark
+  if (from.dark === dark && !bgMismatch) return settings
+  if (from.dark === dark) return { ...settings, background: undefined }
+  const to = themeById(COUNTERPART[from.id] ?? (dark ? 'midnight-dark' : 'minimal-light'))
+  return {
+    ...settings,
+    themeId: to.id,
+    // colours and fonts follow the new theme unless they were picked by hand
+    paletteId: settings.paletteId === from.palette ? to.palette : settings.paletteId,
+    font: settings.font === from.font ? to.font : settings.font,
+    background: bgMismatch ? undefined : settings.background,
+  }
+}
+
+/** Every sheet in the file adjusted to the appearance; same object if nothing needed to change. */
+export function fileForMode(file: MapFile, dark: boolean): MapFile {
+  let changed = false
+  const sheets = file.sheets.map((s) => {
+    const next = settingsForMode(s.settings, dark)
+    if (next === s.settings) return s
+    changed = true
+    return { ...s, settings: next }
+  })
+  return changed ? { ...file, sheets } : file
 }
 
 // ---------- tree helpers ----------

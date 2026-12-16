@@ -458,9 +458,9 @@ function MapTab({ openPicker }: { openPicker: (k: 'structure' | 'palette') => vo
             { value: 'light', label: 'Light' },
             { value: 'dark', label: 'Dark' },
           ]}
-          onChange={(v) => st().setUI({ appearance: v })}
+          onChange={(v) => st().setAppearance(v)}
         />
-        <Caption>Changes the app around the map. Map colours come from the theme above.</Caption>
+        <Caption>Switches the app and the map together, so the map background always matches.</Caption>
       </Section>
     </>
   )

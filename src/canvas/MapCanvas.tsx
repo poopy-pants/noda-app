@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ReactFlow, Background, BackgroundVariant, ViewportPortal, applyNodeChanges, useReactFlow,
-  type Edge, type Node, type NodeChange, type NodeMouseHandler,
+  ReactFlow, Background, BackgroundVariant, ViewportPortal, Position, useReactFlow,
+  type Edge, type Node, type NodeMouseHandler,
 } from '@xyflow/react'
 import { useStore, activeSheet } from '../store/store'
 import { computeLayout, type Box, type LayoutResult } from '../layout/engine'
@@ -16,10 +16,18 @@ const edgeTypes = { path: PathEdge }
 
 type Drop = { id: string; zone: 'into' | 'before' | 'after' } | null
 
-interface DragState {
+interface DragItem {
   id: string
-  x: number // preview top-left, flow coordinates
+  ox: number // offset of this topic's preview from the grabbed topic's preview
+  oy: number
+  hidden: number // sub-topics travelling inside it
+}
+
+interface DragState {
+  id: string // the topic under the pointer
+  x: number // its preview top-left, flow coordinates
   y: number
+  items: DragItem[] // everything being carried, including the grabbed topic
 }
 
 const isTypingTarget = (t: EventTarget | null) =>
@@ -40,6 +48,23 @@ function previewPath(t: Box, px: number, py: number, pw: number, ph: number): st
   const ex = right ? px : px + pw
   const mx = (sx + ex) / 2
   return `M${sx},${t.y} C${mx},${t.y} ${mx},${cy} ${ex},${cy}`
+}
+
+/**
+ * The layout already knows every topic's exact size, so tell React Flow up front (size + connection points).
+ * Otherwise React Flow forgets its measurements each time the map changes and hides all branch lines
+ * until it re-measures — which can be missed after a drag, leaving the lines gone for good.
+ */
+function sized(w: number, h: number): Pick<Node, 'width' | 'height' | 'measured' | 'handles'> {
+  return {
+    width: w,
+    height: h,
+    measured: { width: w, height: h },
+    handles: [
+      { id: null, type: 'target', position: Position.Left, x: 0, y: h / 2 - 0.5, width: 1, height: 1 },
+      { id: null, type: 'source', position: Position.Right, x: w - 1, y: h / 2 - 0.5, width: 1, height: 1 },
+    ],
+  }
 }
 
 export function MapCanvas() {
@@ -98,8 +123,7 @@ export function MapCanvas() {
         id,
         type: 'topic',
         position: { x: b.x - b.w / 2, y: b.y - b.h / 2 },
-        width: b.w,
-        height: b.h,
+        ...sized(b.w, b.h),
         data,
         draggable: false,
         selectable: false,
@@ -119,8 +143,7 @@ export function MapCanvas() {
         id: b.id,
         type: 'summary',
         position: { x: b.x - b.w / 2, y: b.y - b.h / 2 },
-        width: b.w,
-        height: b.h,
+        ...sized(b.w, b.h),
         data,
         draggable: false,
         selectable: false,
@@ -130,12 +153,6 @@ export function MapCanvas() {
     return out
   }, [layout, sel, selectedIds.length, editing, relMode, theme, extraSel, sheet, drop, ghost, drag])
 
-  // React Flow reports measured sizes; keep them so edges/handles stay attached
-  const [rfNodes, setRfNodes] = useState<Node[]>(nodes)
-  useEffect(() => setRfNodes(nodes), [nodes])
-  const onNodesChange = useCallback((changes: NodeChange[]) => {
-    setRfNodes((nds) => applyNodeChanges(changes.filter((c) => c.type === 'dimensions'), nds))
-  }, [])
 
   const edges: Edge[] = useMemo(
     () =>
@@ -280,7 +297,39 @@ export function MapCanvas() {
         const start = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY })
         const offX = start.x - (b.x - b.w / 2)
         const offY = start.y - (b.y - b.h / 2)
-        const sub = new Set([id, ...descendants(sh, id)])
+        // Grabbing one of several highlighted topics carries all of them (except the main central topic,
+        // and topics already inside another highlighted one — they travel with it).
+        const l0 = layoutRef.current
+        const selNow = st.selectedIds.filter((s) => sh.nodes[s] && l0.boxes[s])
+        let group = [id]
+        if (selNow.length > 1 && selNow.includes(id)) {
+          const picked = new Set(selNow.filter((s) => s !== sh.rootId))
+          const inside = (s: string) => {
+            for (let p = sh.nodes[s]?.parentId; p; p = sh.nodes[p]?.parentId) if (picked.has(p)) return true
+            return false
+          }
+          // keep the order you see them in: top to bottom, then left to right
+          const pos = (s: string) => l0.boxes[s]
+          group = [...picked]
+            .filter((s) => !inside(s))
+            .sort((a, c) => Math.round(pos(a).y - pos(c).y) || pos(a).x - pos(c).x)
+        }
+        const sub = new Set(group.flatMap((g) => [g, ...descendants(sh, g)]))
+        // the carried topics are stacked in reading order, lined up on the grabbed topic
+        const gap = 8
+        const tops: number[] = []
+        let acc = 0
+        for (const g of group) {
+          tops.push(acc)
+          acc += l0.boxes[g].h + gap
+        }
+        const grabTop = tops[group.indexOf(id)]
+        const items: DragItem[] = group.map((g, i) => ({
+          id: g,
+          ox: 0,
+          oy: tops[i] - grabTop,
+          hidden: descendants(sh, g).length,
+        }))
         let active = false
         let currentDrop: Drop = null
         let last = { x: b.x - b.w / 2, y: b.y - b.h / 2 }
@@ -294,7 +343,7 @@ export function MapCanvas() {
           }
           const p = rf.screenToFlowPosition({ x: ev.clientX, y: ev.clientY })
           last = { x: p.x - offX, y: p.y - offY }
-          setDrag({ id, ...last })
+          setDrag({ id, ...last, items })
           currentDrop = hitTest(ev.clientX, ev.clientY, sub)
           setDrop((cur) => (cur?.id === currentDrop?.id && cur?.zone === currentDrop?.zone ? cur : currentDrop))
         }
@@ -309,20 +358,26 @@ export function MapCanvas() {
           setDrop(null)
           const s2 = useStore.getState()
           const sh2 = activeSheet(s2.file)
-          const node = sh2.nodes[id]
-          if (currentDrop && currentDrop.id !== id && !isAncestor(sh2, id, currentDrop.id)) {
-            if (currentDrop.zone === 'into') s2.moveNode(id, currentDrop.id)
+          const moving = new Set(group)
+          if (currentDrop && !sub.has(currentDrop.id)) {
+            if (currentDrop.zone === 'into') s2.moveNodes(group, currentDrop.id)
             else {
               const target = sh2.nodes[currentDrop.id]
               if (target?.parentId) {
-                const siblings = sh2.nodes[target.parentId].children.filter((c) => c !== id)
+                const siblings = sh2.nodes[target.parentId].children.filter((c) => !moving.has(c))
                 const idx = siblings.indexOf(target.id) + (currentDrop.zone === 'after' ? 1 : 0)
-                s2.moveNode(id, target.parentId, idx)
+                s2.moveNodes(group, target.parentId, idx)
               }
             }
-          } else if (node && !node.parentId) {
-            // extra central topics can be placed freely
-            s2.setFloatingPos(id, last.x + b.w / 2, last.y + b.h / 2)
+          } else {
+            // extra central topics can be placed freely, where their previews were shown
+            const moves = items
+              .filter((it) => sh2.nodes[it.id] && !sh2.nodes[it.id].parentId)
+              .map((it) => {
+                const bx = layoutRef.current.boxes[it.id]
+                return { id: it.id, x: last.x + it.ox + bx.w / 2, y: last.y + it.oy + bx.h / 2 }
+              })
+            if (moves.length) s2.setFloatingPositions(moves)
           }
         }
         window.addEventListener('pointermove', move)
@@ -444,32 +499,42 @@ export function MapCanvas() {
   }, [])
 
   // ---------- drag preview ----------
-  const dragBox = drag ? layout.boxes[drag.id] : null
   let preview: React.ReactNode = null
-  if (drag && dragBox) {
-    let connector = ''
-    let color = theme.selection
-    if (drop) {
-      const target = drop.zone === 'into' ? layout.boxes[drop.id] : layout.boxes[sheet.nodes[drop.id]?.parentId ?? '']
-      if (target) {
-        connector = previewPath(target, drag.x, drag.y, dragBox.w, dragBox.h)
-        color = drop.zone === 'into' ? target.branchColor : dragBox.branchColor
-        if (target.depth === 0 && drop.zone === 'into') color = dragBox.branchColor
-      }
-    }
+  if (drag) {
+    const target = drop ? (drop.zone === 'into' ? layout.boxes[drop.id] : layout.boxes[sheet.nodes[drop.id]?.parentId ?? '']) : undefined
+    const shown = drag.items
+      .map((it) => ({ it, box: layout.boxes[it.id], x: drag.x + it.ox, y: drag.y + it.oy }))
+      .filter((p) => p.box)
     preview = (
       <ViewportPortal>
-        {connector && (
+        {target && (
           <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width={1} height={1} style={{ zIndex: 999 }}>
-            <path d={connector} fill="none" stroke={color} strokeWidth={2} strokeDasharray="6 4" strokeLinecap="round" />
+            {shown.map(({ it, box, x, y }) => {
+              const color = drop!.zone === 'into' && target.depth > 0 ? target.branchColor : box.branchColor
+              return (
+                <path
+                  key={it.id}
+                  d={previewPath(target, x, y, box.w, box.h)}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth={2}
+                  strokeDasharray="6 4"
+                  strokeLinecap="round"
+                />
+              )
+            })}
           </svg>
         )}
-        <div
-          className="pointer-events-none absolute left-0 top-0"
-          style={{ transform: `translate(${drag.x}px, ${drag.y}px)`, width: dragBox.w, height: dragBox.h, zIndex: 1000 }}
-        >
-          <NodePreview box={dragBox} hiddenCount={ghost ? ghost.size - 1 : 0} />
-        </div>
+        {shown.map(({ it, box, x, y }) => (
+          <div
+            key={it.id}
+            className="pointer-events-none absolute left-0 top-0"
+            style={{ transform: `translate(${x}px, ${y}px)`, width: box.w, height: box.h, zIndex: 1000 }}
+            data-testid="drag-preview"
+          >
+            <NodePreview box={box} hiddenCount={it.hidden} />
+          </div>
+        ))}
       </ViewportPortal>
     )
   }
@@ -486,11 +551,10 @@ export function MapCanvas() {
       onDoubleClick={onDoubleClick}
     >
       <ReactFlow
-        nodes={rfNodes}
+        nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        onNodesChange={onNodesChange}
         onNodeClick={onNodeClick}
         onNodeDoubleClick={onNodeDoubleClick}
         onPaneClick={onPaneClick}

@@ -144,7 +144,7 @@ export function TopBar() {
       </div>
 
       <div className="pointer-events-auto flex items-center gap-1 rounded-xl border border-ui-border bg-ui-panel/95 p-0.5 shadow-sm">
-        <IconBtn title={appearance === 'light' ? 'Dark appearance' : 'Light appearance'} onClick={() => st().setUI({ appearance: appearance === 'light' ? 'dark' : 'light' })}>
+        <IconBtn title={appearance === 'light' ? 'Dark appearance' : 'Light appearance'} onClick={() => st().setAppearance(appearance === 'light' ? 'dark' : 'light')}>
           {appearance === 'light' ? <Moon size={16} /> : <Sun size={16} />}
         </IconBtn>
         <IconBtn

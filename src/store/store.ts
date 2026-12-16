@@ -3,7 +3,7 @@ import { temporal } from 'zundo'
 import type {
   Appearance, BranchLayout, MapFile, MapSettings, NodeItem, NodeStyle, Relationship, Sheet, Summary,
 } from '../model/types'
-import { blankSheet, depthOf, descendants, isAncestor, normalizeFile, sampleFile, blankFile, uid } from '../model/defaults'
+import { blankSheet, depthOf, descendants, fileForMode, isAncestor, normalizeFile, sampleFile, blankFile, uid } from '../model/defaults'
 import { markerGroupOf } from '../markers/markers'
 import { themeById } from '../model/themes'
 import { getCurrentLayout } from '../layout/current'
@@ -60,6 +60,8 @@ interface Actions {
   toggleCollapse: (id: string) => void
   setCollapsedAll: (collapsed: boolean) => void
   moveNode: (id: string, newParentId: string, index?: number) => void
+  /** Move several topics (one undo step) so they sit side by side under newParentId. */
+  moveNodes: (ids: string[], newParentId: string, index?: number) => void
   moveAmongSiblings: (id: string, delta: number) => void
   setText: (id: string, text: string) => void
   updateStyle: (ids: string[], patch: Partial<NodeStyle>, key?: string) => void
@@ -75,6 +77,7 @@ interface Actions {
   addSummary: () => void
   addCentralTopic: (at?: { x: number; y: number }) => void
   setFloatingPos: (id: string, x: number, y: number) => void
+  setFloatingPositions: (moves: { id: string; x: number; y: number }[]) => void
   toggleZen: () => void
   updateSummary: (id: string, patch: Partial<Summary>) => void
   deleteSummary: (id: string) => void
@@ -85,6 +88,8 @@ interface Actions {
   // map settings
   updateSettings: (patch: Partial<MapSettings>, key?: string) => void
   applyTheme: (themeId: string) => void
+  /** Switch light/dark; the map's theme follows so its background always matches. */
+  setAppearance: (appearance: Appearance) => void
   // sheets & files
   addSheet: () => void
   switchSheet: (id: string) => void
@@ -177,7 +182,7 @@ export const useStore = create<Store>()(
       }
 
       return {
-        file: initial.file,
+        file: fileForMode(initial.file, prefs.appearance === 'dark'),
         selectedIds: [],
         extraSel: null,
         editing: null,
@@ -316,26 +321,44 @@ export const useStore = create<Store>()(
               if (n.parentId && n.children.length) n.collapsed = collapsed
             })
           }),
-        moveNode: (id, newParentId, index) => {
+        moveNode: (id, newParentId, index) => get().moveNodes([id], newParentId, index),
+        moveNodes: (ids, newParentId, index) => {
           const sheet0 = activeSheet(get().file)
-          const node = sheet0.nodes[id]
-          if (!node || id === sheet0.rootId || id === newParentId || isAncestor(sheet0, id, newParentId)) return
+          if (!sheet0.nodes[newParentId]) return
+          const moving = new Set(ids)
+          const hasMovingAncestor = (id: string) => {
+            for (let p = sheet0.nodes[id]?.parentId; p; p = sheet0.nodes[p]?.parentId) if (moving.has(p)) return true
+            return false
+          }
+          // topics inside another moving topic simply travel along with it
+          const list = ids.filter(
+            (id) =>
+              sheet0.nodes[id] &&
+              id !== sheet0.rootId &&
+              id !== newParentId &&
+              !isAncestor(sheet0, id, newParentId) &&
+              !hasMovingAncestor(id),
+          )
+          if (!list.length) return
           mutate((sheet) => {
-            const n = sheet.nodes[id]
-            if (n.parentId) {
-              const oldParent = sheet.nodes[n.parentId]
-              oldParent.children = oldParent.children.filter((c) => c !== id)
-            } else {
-              // an extra central topic joins a tree and becomes a normal branch
-              sheet.floating = (sheet.floating ?? []).filter((f) => f.id !== id)
+            for (const id of list) {
+              const n = sheet.nodes[id]
+              if (n.parentId) {
+                const oldParent = sheet.nodes[n.parentId]
+                oldParent.children = oldParent.children.filter((c) => c !== id)
+              } else {
+                // an extra central topic joins a tree and becomes a normal branch
+                sheet.floating = (sheet.floating ?? []).filter((f) => f.id !== id)
+              }
+              n.parentId = newParentId
             }
             const np = sheet.nodes[newParentId]
             np.collapsed = false
             const i = index === undefined ? np.children.length : Math.max(0, Math.min(index, np.children.length))
-            np.children.splice(i, 0, id)
-            n.parentId = newParentId
-            // summaries that referenced the moved node in its old range are dropped
-            sheet.summaries = sheet.summaries.filter((s) => s.fromId !== id && s.toId !== id)
+            np.children.splice(i, 0, ...list)
+            // summaries that referenced a moved topic in its old range are dropped
+            const gone = new Set(list)
+            sheet.summaries = sheet.summaries.filter((s) => !gone.has(s.fromId) && !gone.has(s.toId))
           })
         },
         moveAmongSiblings: (id, delta) =>
@@ -460,9 +483,14 @@ export const useStore = create<Store>()(
           get().startEdit(id)
           set({ focusRequest: { id, n: Date.now() } })
         },
-        setFloatingPos: (id, x, y) =>
+        setFloatingPos: (id, x, y) => get().setFloatingPositions([{ id, x, y }]),
+        setFloatingPositions: (moves) =>
           mutate((sheet) => {
-            sheet.floating = (sheet.floating ?? []).map((f) => (f.id === id ? { ...f, x: Math.round(x), y: Math.round(y) } : f))
+            const at = new Map(moves.map((m) => [m.id, m]))
+            sheet.floating = (sheet.floating ?? []).map((f) => {
+              const m = at.get(f.id)
+              return m ? { ...f, x: Math.round(m.x), y: Math.round(m.y) } : f
+            })
           }),
         toggleZen: () => {
           const zen = !get().zen
@@ -525,11 +553,24 @@ export const useStore = create<Store>()(
           mutate((sheet) => {
             sheet.settings = { ...sheet.settings, ...patch }
           }, key ? `settings:${key}` : null),
-        applyTheme: (themeId) =>
+        applyTheme: (themeId) => {
+          const t = themeById(themeId)
           mutate((sheet) => {
-            const t = themeById(themeId)
             sheet.settings = { ...sheet.settings, themeId, paletteId: t.palette, font: t.font, background: undefined }
-          }),
+          })
+          // picking a dark map theme in light mode (or the reverse) switches the app to match
+          if (t.dark !== (get().appearance === 'dark')) get().setAppearance(t.dark ? 'dark' : 'light')
+        },
+        setAppearance: (appearance) => {
+          const file = get().file
+          const next = fileForMode(file, appearance === 'dark')
+          if (next === file) return set({ appearance })
+          // not an undo step of its own: undoing an edit shouldn't flip the canvas back to the other mode
+          const history = useStore.temporal.getState()
+          history.pause()
+          set({ appearance, file: next })
+          history.resume()
+        },
 
         // ---------- sheets & files ----------
         addSheet: () => {
@@ -568,12 +609,12 @@ export const useStore = create<Store>()(
           const t = themeById(sheet.settings.themeId)
           sheet.settings.paletteId = t.palette
           sheet.settings.font = t.font
-          set({ file: f, filePath: null, dirty: false, selectedIds: [sheet.rootId], extraSel: null, editing: null })
+          set({ file: fileForMode(f, get().appearance === 'dark'), filePath: null, dirty: false, selectedIds: [sheet.rootId], extraSel: null, editing: null })
           useStore.temporal.getState().clear()
           get().requestFit()
         },
         loadFile: (raw, path) => {
-          const file = normalizeFile(raw)
+          const file = fileForMode(normalizeFile(raw), get().appearance === 'dark')
           set({ file, filePath: path, dirty: false, selectedIds: [], extraSel: null, editing: null })
           useStore.temporal.getState().clear()
           get().requestFit()
@@ -645,12 +686,20 @@ function sanitizeSelection() {
       : null
   useStore.setState({ selectedIds: ids, extraSel: extra, editing: null, dirty: true })
 }
+/** After undo/redo (e.g. of a theme pick), light/dark mode follows the map so they keep matching. */
+function syncAppearanceToMap() {
+  const s = useStore.getState()
+  const dark = themeById(activeSheet(s.file).settings.themeId).dark
+  if (dark !== (s.appearance === 'dark')) s.setAppearance(dark ? 'dark' : 'light')
+}
 export const undo = () => {
   useStore.getState().commitEdit()
   useStore.temporal.getState().undo()
   sanitizeSelection()
+  syncAppearanceToMap()
 }
 export const redo = () => {
   useStore.temporal.getState().redo()
   sanitizeSelection()
+  syncAppearanceToMap()
 }
