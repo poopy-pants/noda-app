@@ -100,15 +100,6 @@ button {
 .react-flow__pane.dragging {
   cursor: grabbing;
 }
-/* Space held = hand tool */
-.space-pan .react-flow__pane,
-.space-pan .react-flow__node,
-.space-pan .react-flow__node * {
-  cursor: grab !important;
-}
-.space-pan .react-flow__pane.dragging {
-  cursor: grabbing !important;
-}
 .dragging-topic,
 .dragging-topic * {
   cursor: grabbing !important;

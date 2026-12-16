@@ -152,7 +152,7 @@ function ActionBar({ id, isRoot, isMainRoot }: { id: string; isRoot: boolean; is
         <GitBranchPlus size={15} />
       </button>
       {!isRoot && (
-        <button className={btn} title="Add topic after (⇧Enter)" onClick={() => s().addSibling(id)}>
+        <button className={btn} title="Add topic after (Enter)" onClick={() => s().addSibling(id)}>
           <ListPlus size={15} />
         </button>
       )}
@@ -395,7 +395,7 @@ function TopicNodeImpl({ data }: NodeProps) {
             <button
               className="nodrag nopan absolute flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#2F80ED] text-white shadow hover:scale-110"
               style={badgeStyle(sibSide, box.w, box.h, 18, 10)}
-              title="Add topic after (⇧Enter)"
+              title="Add topic after (Enter)"
               onMouseDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation()

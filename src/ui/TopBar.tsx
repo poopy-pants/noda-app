@@ -108,7 +108,7 @@ export function TopBar() {
         <IconBtn title="Add subtopic (Tab)" onClick={() => st().addChild()} testId="add-child">
           <GitBranchPlus size={16} />
         </IconBtn>
-        <IconBtn title="Add topic (⇧Enter)" onClick={() => st().addSibling()} disabled={!hasSel}>
+        <IconBtn title="Add topic (Enter)" onClick={() => st().addSibling()} disabled={!hasSel}>
           <ListPlus size={16} />
         </IconBtn>
         <IconBtn title="Relationship" onClick={() => st().startRelationship()} disabled={!hasSel}>

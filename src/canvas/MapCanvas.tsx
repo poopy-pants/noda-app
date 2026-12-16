@@ -82,7 +82,6 @@ export function MapCanvas() {
   const [drag, setDrag] = useState<DragState | null>(null)
   const [ghost, setGhost] = useState<Set<string> | null>(null)
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
-  const [spaceHeld, setSpaceHeld] = useState(false)
   const spaceRef = useRef(false)
   const suppressPaneClick = useRef(false)
 
@@ -225,24 +224,17 @@ export function MapCanvas() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedIds])
 
-  // ---------- Space = hand tool ----------
+  // ---------- Space: tap edits (see useKeyboard); React Flow's own hold-Space-and-drag pans ----------
+  // Only tracked so a Space+drag pan doesn't also draw a selection box.
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || isTypingTarget(e.target) || useStore.getState().pitchOpen) return
-      e.preventDefault()
-      if (!spaceRef.current) {
-        spaceRef.current = true
-        setSpaceHeld(true)
-      }
+      if (e.code === 'Space' && !isTypingTarget(e.target)) spaceRef.current = true
     }
     const up = (e: KeyboardEvent) => {
-      if (e.code !== 'Space') return
-      spaceRef.current = false
-      setSpaceHeld(false)
+      if (e.code === 'Space') spaceRef.current = false
     }
     const blur = () => {
       spaceRef.current = false
-      setSpaceHeld(false)
     }
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
@@ -544,7 +536,7 @@ export function MapCanvas() {
   return (
     <div
       ref={wrapRef}
-      className={`absolute inset-0 ${spaceHeld ? 'space-pan' : ''} ${drag ? 'dragging-topic' : ''}`}
+      className={`absolute inset-0 ${drag ? 'dragging-topic' : ''}`}
       style={{ background: canvas }}
       data-testid="map-canvas"
       onPointerDown={onPointerDown}
@@ -566,7 +558,6 @@ export function MapCanvas() {
         elementsSelectable={false}
         selectNodesOnDrag={false}
         panOnDrag={[1]}
-        panActivationKeyCode="Space"
         panOnScroll
         zoomOnScroll={false}
         zoomOnPinch

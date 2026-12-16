@@ -59,8 +59,7 @@ On the desktop, Open/Save/Export use native file dialogs and write `.json`, `.md
 | Keys | Action |
 | --- | --- |
 | Tab | Add subtopic and start typing |
-| Enter | Edit the selected topic · Enter again finishes typing |
-| Shift+Enter | Add sibling after · Alt+Shift+Enter adds above |
+| Enter | Add sibling (or finish typing) · Shift+Enter adds above |
 | F2 / Space / double-click | Edit topic text (or just start typing) |
 | Right-click / double-click empty canvas, ⇧⌘Enter | New central topic |
 | Delete / Backspace | Delete topic and its branch (the central topic is protected) |

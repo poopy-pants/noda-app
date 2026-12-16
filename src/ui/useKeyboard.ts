@@ -90,24 +90,22 @@ export function useKeyboard() {
         else st.clearSelection()
         return
       }
-      if (key === ' ') return // Space is the hand tool (hold and drag to pan)
-
       if (key === 'Tab') {
         e.preventDefault()
         st.addChild(primary ?? sheet.rootId)
         return
       }
+      // Enter adds a topic after the selected one (Shift+Enter adds it before)
       if (key === 'Enter') {
         e.preventDefault()
         if (st.extraSel?.kind === 'summary') return st.startEdit(st.extraSel.id, 'summary')
         if (st.extraSel?.kind === 'rel') return st.startEdit(st.extraSel.id, 'rel')
-        if (!primary) st.select([sheet.rootId])
-        // Enter edits the topic (Enter again finishes); Shift+Enter adds a topic after it
-        else if (e.shiftKey) st.addSibling(primary, e.altKey)
-        else st.startEdit(primary)
+        if (primary) st.addSibling(primary, e.shiftKey)
+        else st.select([sheet.rootId])
         return
       }
-      if (key === 'F2') {
+      // Space or F2 edits the selected topic
+      if (key === 'F2' || key === ' ') {
         e.preventDefault()
         if (primary) st.startEdit(primary)
         else if (st.extraSel) st.startEdit(st.extraSel.id, st.extraSel.kind)
