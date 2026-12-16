@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/noda-icon.png" alt="Noda icon" width="128" height="128" />
+</p>
+
 # Noda
 
 A fast, local-first mind mapping app for macOS, Windows and Linux (Tauri v2), which also runs in a normal browser.
@@ -43,7 +47,9 @@ on GitHub, attach all three files (`latest.json`, the `.app.tar.gz` and the `.dm
 or pre-release, because then the app won't see it. The build is for Apple-silicon Macs (the Mac it's built on).
 
 The macOS build is not notarised. On another Mac, right-click Noda → Open the first time to get past Gatekeeper.
-App icons are generated from `src-tauri/icons/source/noda-icon-mac.png` with `npx tauri icon`.
+App icons are generated from `src-tauri/icons/source/noda-icon-mac.png` with `npx tauri icon`. The original artwork is
+`src-tauri/icons/source/noda-artwork.jpeg`. The in-app icons (`public/favicon.png`, `public/noda-icon.png`) and the
+README image (`docs/noda-icon.png`) are made from the same artwork.
 
 On the desktop, Open/Save/Export use native file dialogs and write `.json`, `.md`, `.png` and `.svg` files directly
 (permissions are in `src-tauri/capabilities/default.json`).
