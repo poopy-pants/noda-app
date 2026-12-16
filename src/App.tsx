@@ -10,6 +10,7 @@ import { Outliner } from './ui/Outliner'
 import { PitchMode } from './ui/PitchMode'
 import { useKeyboard } from './ui/useKeyboard'
 import { UpdatePrompt } from './ui/UpdatePrompt'
+import { SettingsWindow } from './ui/Settings'
 
 function Toast() {
   const toast = useStore((s) => s.toast)
@@ -67,6 +68,7 @@ function Shell() {
       {inspectorOpen && !zen && <Inspector />}
       {pitchOpen && <PitchMode />}
       <UpdatePrompt />
+      <SettingsWindow />
     </div>
   )
 }

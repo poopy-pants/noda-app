@@ -100,7 +100,7 @@ function Editor({ box, draft }: { box: Box; draft: string }) {
     <textarea
       ref={ref}
       className="nodrag nopan nowheel absolute resize-none bg-transparent outline-none overflow-hidden"
-      spellCheck={false}
+      spellCheck={useStore.getState().prefs.spellcheck}
       value={draft}
       style={{
         left: 0,
@@ -272,6 +272,8 @@ export function NodePreview({ box, hiddenCount }: { box: Box; hiddenCount: numbe
 }
 
 function TopicNodeImpl({ data }: NodeProps) {
+  const showAdd = useStore((st) => st.prefs.addButtons)
+  const showBar = useStore((st) => st.prefs.floatingToolbar)
   const d = data as TopicData
   const { box, selected, editing, isRoot, drop, selectionColor } = d
   const toggleCollapse = useStore((s) => s.toggleCollapse)
@@ -379,6 +381,7 @@ function TopicNodeImpl({ data }: NodeProps) {
       {/* quick-add buttons */}
       {d.single && !editing && (
         <>
+          {showAdd && (
           <button
             className="nodrag nopan absolute flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#2F80ED] text-white shadow hover:scale-110"
             style={badgeStyle(side, box.w, box.h, 18, box.hasChildren && !isRoot ? 24 : 10)}
@@ -391,7 +394,8 @@ function TopicNodeImpl({ data }: NodeProps) {
           >
             <Plus size={12} strokeWidth={3} />
           </button>
-          {!isRoot && (
+          )}
+          {showAdd && !isRoot && (
             <button
               className="nodrag nopan absolute flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[#2F80ED] text-white shadow hover:scale-110"
               style={badgeStyle(sibSide, box.w, box.h, 18, 10)}
@@ -405,7 +409,7 @@ function TopicNodeImpl({ data }: NodeProps) {
               <Plus size={12} strokeWidth={3} />
             </button>
           )}
-          <ActionBar id={box.id} isRoot={isRoot} isMainRoot={d.isMainRoot} />
+          {showBar && <ActionBar id={box.id} isRoot={isRoot} isMainRoot={d.isMainRoot} />}
           <ResizeHandle box={box} />
         </>
       )}

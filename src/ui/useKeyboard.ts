@@ -24,6 +24,12 @@ export function useKeyboard() {
         saveMap(e.shiftKey)
         return
       }
+      if (mod && key === ',') {
+        e.preventDefault()
+        st.setUI({ settingsOpen: !st.settingsOpen })
+        return
+      }
+      if (st.settingsOpen) return
       if (mod && lower === 'o') {
         e.preventDefault()
         openMap()

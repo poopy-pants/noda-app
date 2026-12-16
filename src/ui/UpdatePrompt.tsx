@@ -51,7 +51,7 @@ export function UpdatePrompt() {
         if (manual && !cancelled) toast('Couldn’t check for updates — no update file on GitHub yet, or you’re offline')
       }
     }
-    const t = window.setTimeout(() => run(false), 1200)
+    const t = window.setTimeout(() => useStore.getState().prefs.autoUpdate && run(false), 1200)
     const onManual = () => run(true)
     window.addEventListener(CHECK_EVENT, onManual)
     return () => {

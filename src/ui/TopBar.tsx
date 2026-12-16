@@ -3,7 +3,7 @@ import { useReactFlow, useViewport } from '@xyflow/react'
 import { useStore as useZStore } from 'zustand'
 import {
   Braces, CirclePlus, Download, Expand, FilePlus, FolderOpen, GitBranchPlus, ListPlus, Maximize, Moon, PanelRight, Redo2, Save, Smile,
-  Spline, Sun, Undo2, ZoomIn, ZoomOut,
+  Settings, Spline, Sun, Undo2, ZoomIn, ZoomOut,
 } from 'lucide-react'
 import { useStore, undo, redo } from '../store/store'
 import { exportMap, newMap, openMap, saveMap } from '../services/fileActions'
@@ -144,8 +144,11 @@ export function TopBar() {
       </div>
 
       <div className="pointer-events-auto flex items-center gap-1 rounded-xl border border-ui-border bg-ui-panel/95 p-0.5 shadow-sm">
-        <IconBtn title={appearance === 'light' ? 'Dark appearance' : 'Light appearance'} onClick={() => st().setAppearance(appearance === 'light' ? 'dark' : 'light')}>
+        <IconBtn title={appearance === 'light' ? 'Dark appearance' : 'Light appearance'} onClick={() => st().setPrefs({ appearanceMode: appearance === 'light' ? 'dark' : 'light' })}>
           {appearance === 'light' ? <Moon size={16} /> : <Sun size={16} />}
+        </IconBtn>
+        <IconBtn title={`Settings (${mod},)`} onClick={() => st().setUI({ settingsOpen: true })} testId="open-settings">
+          <Settings size={16} />
         </IconBtn>
         <IconBtn
           title="Markers & stickers"

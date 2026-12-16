@@ -9,6 +9,34 @@ import { themeById } from '../model/themes'
 import { getCurrentLayout } from '../layout/current'
 
 export type InspectorTab = 'style' | 'pitch' | 'map'
+
+/** App-wide preferences (Settings window). Kept on this device, not in map files. */
+export interface Prefs {
+  appearanceMode: 'light' | 'dark' | 'system'
+  autoUpdate: boolean
+  reopenLast: boolean
+  zoom: 'fit' | '0.75' | '1' | '1.25'
+  newMapUsesLast: boolean
+  floatingToolbar: boolean
+  addButtons: boolean
+  spellcheck: boolean
+  pitchTheme: 'noir' | 'paper' | 'colour'
+  pitchAspect: 'auto' | '16:9' | '4:3'
+  pitchDelivery: 'one' | 'all'
+}
+export const DEFAULT_PREFS: Prefs = {
+  appearanceMode: 'light',
+  autoUpdate: true,
+  reopenLast: true,
+  zoom: 'fit',
+  newMapUsesLast: true,
+  floatingToolbar: true,
+  addButtons: true,
+  spellcheck: false,
+  pitchTheme: 'noir',
+  pitchAspect: 'auto',
+  pitchDelivery: 'one',
+}
 export type PanelKind = 'format' | 'markers'
 
 export interface EditState {
@@ -34,6 +62,8 @@ interface UIState {
   appearance: Appearance
   toast: string | null
   zen: boolean
+  prefs: Prefs
+  settingsOpen: boolean
   resizing: { id: string; width: number } | null
   fitRequest: number
   focusRequest: { id: string; n: number } | null
@@ -45,6 +75,7 @@ interface Actions {
   selectExtra: (sel: UIState['extraSel']) => void
   clearSelection: () => void
   setUI: (p: Partial<UIState>) => void
+  setPrefs: (p: Partial<Prefs>) => void
   showToast: (msg: string) => void
   requestFit: () => void
   // editing
@@ -114,7 +145,8 @@ export const activeSheet = (file: MapFile): Sheet => file.sheets.find((s) => s.i
 const AUTOSAVE_KEY = 'loommap:autosave:v1'
 const PREFS_KEY = 'loommap:prefs:v1'
 
-function loadInitial(): { file: MapFile; path: string | null } {
+function loadInitial(reopenLast: boolean): { file: MapFile; path: string | null } {
+  if (!reopenLast) return { file: blankFile(), path: null }
   try {
     const raw = localStorage.getItem(AUTOSAVE_KEY)
     if (raw) {
@@ -127,19 +159,23 @@ function loadInitial(): { file: MapFile; path: string | null } {
   return { file: sampleFile(), path: null }
 }
 
-function loadPrefs(): { appearance: Appearance; inspectorOpen: boolean } {
+function loadPrefs(): { appearance: Appearance; inspectorOpen: boolean; prefs: Prefs } {
   try {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}')
-    return { appearance: p.appearance === 'dark' ? 'dark' : 'light', inspectorOpen: p.inspectorOpen !== false }
+    const prefs: Prefs = { ...DEFAULT_PREFS, ...(p.prefs ?? {}) }
+    let appearance: Appearance = p.appearance === 'dark' ? 'dark' : 'light'
+    if (prefs.appearanceMode === 'system') appearance = systemDark() ? 'dark' : 'light'
+    return { appearance, inspectorOpen: p.inspectorOpen !== false, prefs }
   } catch {
-    return { appearance: 'light', inspectorOpen: true }
+    return { appearance: 'light', inspectorOpen: true, prefs: { ...DEFAULT_PREFS } }
   }
 }
+const systemDark = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches
 
 let clipboard: { nodes: NodeItem[]; roots: string[] } | null = null
 
-const initial = loadInitial()
 const prefs = loadPrefs()
+const initial = loadInitial(prefs.prefs.reopenLast)
 
 export const useStore = create<Store>()(
   temporal(
@@ -198,6 +234,8 @@ export const useStore = create<Store>()(
         appearance: prefs.appearance,
         toast: null,
         zen: false,
+        prefs: prefs.prefs,
+        settingsOpen: false,
         resizing: null,
         fitRequest: 0,
         focusRequest: null,
@@ -217,6 +255,14 @@ export const useStore = create<Store>()(
         clearSelection: () =>
           set({ selectedIds: [], extraSel: null, relMode: null, inspectorTab: get().inspectorTab === 'style' ? 'map' : get().inspectorTab }),
         setUI: (p) => set(p),
+        setPrefs: (patch) => {
+          const prefs = { ...get().prefs, ...patch }
+          set({ prefs })
+          if (patch.appearanceMode) {
+            const want = patch.appearanceMode === 'system' ? (systemDark() ? 'dark' : 'light') : patch.appearanceMode
+            if (want !== get().appearance) get().setAppearance(want)
+          }
+        },
         showToast: (msg) => {
           set({ toast: msg })
           window.setTimeout(() => get().toast === msg && set({ toast: null }), 2600)
@@ -605,10 +651,17 @@ export const useStore = create<Store>()(
         newFile: () => {
           const f = blankFile()
           const sheet = activeSheet(f)
-          sheet.settings = { ...sheet.settings, themeId: activeSheet(get().file).settings.themeId }
-          const t = themeById(sheet.settings.themeId)
-          sheet.settings.paletteId = t.palette
-          sheet.settings.font = t.font
+          const last = activeSheet(get().file).settings
+          const pr = get().prefs
+          if (pr.newMapUsesLast) {
+            sheet.settings = { ...sheet.settings, structure: last.structure, themeId: last.themeId, paletteId: last.paletteId, font: last.font, connector: last.connector, rainbow: last.rainbow, lineWidth: last.lineWidth, dotGrid: last.dotGrid, background: last.background }
+          } else {
+            sheet.settings = { ...sheet.settings, themeId: last.themeId }
+            const t = themeById(sheet.settings.themeId)
+            sheet.settings.paletteId = t.palette
+            sheet.settings.font = t.font
+          }
+          sheet.settings.pitch = { ...sheet.settings.pitch, theme: pr.pitchTheme, aspect: pr.pitchAspect, delivery: pr.pitchDelivery }
           set({ file: fileForMode(f, get().appearance === 'dark'), filePath: null, dirty: false, selectedIds: [sheet.rootId], extraSel: null, editing: null })
           useStore.temporal.getState().clear()
           get().requestFit()
@@ -654,9 +707,17 @@ useStore.subscribe((s, prev) => {
       }
     }, 400)
   }
-  if (s.appearance !== prev.appearance || s.inspectorOpen !== prev.inspectorOpen) {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ appearance: s.appearance, inspectorOpen: s.inspectorOpen }))
+  if (s.appearance !== prev.appearance || s.inspectorOpen !== prev.inspectorOpen || s.prefs !== prev.prefs) {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ appearance: s.appearance, inspectorOpen: s.inspectorOpen, prefs: s.prefs }))
   }
+})
+
+// "Follow system" appearance: switch when the OS does.
+window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change', (e) => {
+  const s = useStore.getState()
+  if (s.prefs.appearanceMode !== 'system') return
+  const want = e.matches ? 'dark' : 'light'
+  if (want !== s.appearance) s.setAppearance(want)
 })
 
 /** Write the autosave right now (used before the app restarts to apply an update). */

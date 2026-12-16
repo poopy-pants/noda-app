@@ -232,7 +232,9 @@ export function MapCanvas() {
   // ---------- fit & follow ----------
   useEffect(() => {
     if (!fitRequest) return
-    const t = window.setTimeout(() => rf.fitView({ padding: 0.18, duration: 350, maxZoom: 1.1 }), 30)
+    const z = useStore.getState().prefs.zoom
+    // "Fit" frames the whole map; a fixed zoom centres the map at that size.
+    const t = window.setTimeout(() => rf.fitView(z === 'fit' ? { padding: 0.18, duration: 350, maxZoom: 1.1 } : { padding: 0.18, duration: 350, minZoom: Number(z), maxZoom: Number(z) }), 30)
     return () => window.clearTimeout(t)
   }, [fitRequest, rf])
 
