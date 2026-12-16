@@ -54,6 +54,15 @@ function StyleTab() {
           value={r.label ?? ''}
           onChange={(e) => st().updateRelationship(r.id, { label: e.target.value })}
         />
+        <Caption>Drag the line, or its two round handles, to bend it out of the way. Its ends stay attached.</Caption>
+        <button
+          className="flex h-7 w-full items-center justify-center rounded-md border border-ui-border text-[13px] text-ui-muted hover:bg-ui-hover disabled:opacity-40"
+          disabled={!r.c1 && !r.c2}
+          onClick={() => st().updateRelationship(r.id, { c1: undefined, c2: undefined })}
+          data-testid="reset-curve"
+        >
+          Reset curve
+        </button>
         <button
           className="flex h-7 w-full items-center justify-center gap-1.5 rounded-md border border-ui-border text-[13px] text-ui-muted hover:bg-ui-hover"
           onClick={() => st().deleteRelationship(r.id)}

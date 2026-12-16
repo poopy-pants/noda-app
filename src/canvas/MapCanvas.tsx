@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ReactFlow, Background, BackgroundVariant, ViewportPortal, Position, useReactFlow,
+  ReactFlow, Background, BackgroundVariant, ViewportPortal, Position, useReactFlow, useViewport,
   type Edge, type Node, type NodeMouseHandler,
 } from '@xyflow/react'
 import { useStore, activeSheet } from '../store/store'
-import { computeLayout, type Box, type LayoutResult } from '../layout/engine'
+import { computeLayout, type Box, type EdgeOut, type LayoutOptions, type LayoutResult } from '../layout/engine'
 import { setCurrentLayout } from '../layout/current'
 import { descendants, isAncestor } from '../model/defaults'
 import { TopicNode, SummaryNode, NodePreview, type TopicData, type SummaryData } from './TopicNode'
@@ -50,6 +50,51 @@ function previewPath(t: Box, px: number, py: number, pw: number, ph: number): st
   return `M${sx},${t.y} C${mx},${t.y} ${mx},${cy} ${ex},${cy}`
 }
 
+/** Shaping handles for the selected relationship: drag either one, double-click to go back to the automatic curve. */
+function RelHandles({ edge, color }: { edge: EdgeOut; color: string }) {
+  const { zoom } = useViewport()
+  const c = edge.ctrl
+  if (!c || !edge.relId) return null
+  const s = 1 / zoom // keep handles the same size on screen at any zoom
+  const reset = () => useStore.getState().updateRelationship(edge.relId!, { c1: undefined, c2: undefined })
+  return (
+    <ViewportPortal>
+      <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width={1} height={1} style={{ zIndex: 1001 }}>
+        <path
+          d={`M${c.p0[0]},${c.p0[1]} L${c.c1[0]},${c.c1[1]} M${c.p3[0]},${c.p3[1]} L${c.c2[0]},${c.c2[1]}`}
+          stroke={color}
+          strokeWidth={1.2 * s}
+          strokeDasharray={`${3 * s} ${3 * s}`}
+          fill="none"
+        />
+      </svg>
+      {([['1', c.c1], ['2', c.c2]] as const).map(([which, p]) => (
+        <div
+          key={which}
+          data-relhandle={which}
+          data-relid={edge.relId}
+          data-testid={`rel-handle-${which}`}
+          title="Drag to reshape · double-click to reset the curve"
+          className="absolute left-0 top-0 rounded-full bg-white shadow"
+          style={{
+            width: 12 * s,
+            height: 12 * s,
+            border: `${2 * s}px solid ${color}`,
+            transform: `translate(${p[0] - 6 * s}px, ${p[1] - 6 * s}px)`,
+            zIndex: 1002,
+            cursor: 'grab',
+            pointerEvents: 'all',
+          }}
+          onDoubleClick={(ev) => {
+            ev.stopPropagation()
+            reset()
+          }}
+        />
+      ))}
+    </ViewportPortal>
+  )
+}
+
 /**
  * The layout already knows every topic's exact size, so tell React Flow up front (size + connection points).
  * Otherwise React Flow forgets its measurements each time the map changes and hides all branch lines
@@ -82,6 +127,7 @@ export function MapCanvas() {
   const [drag, setDrag] = useState<DragState | null>(null)
   const [ghost, setGhost] = useState<Set<string> | null>(null)
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
+  const [relBend, setRelBend] = useState<LayoutOptions['relBend']>(null)
   const spaceRef = useRef(false)
   const suppressPaneClick = useRef(false)
 
@@ -90,8 +136,9 @@ export function MapCanvas() {
       computeLayout(sheet, {
         draft: editing ? { id: editing.id, text: editing.text, kind: editing.kind } : null,
         resize: resizing,
+        relBend,
       }),
-    [sheet, editing, resizing],
+    [sheet, editing, resizing, relBend],
   )
   setCurrentLayout(layout)
   const layoutRef = useRef(layout)
@@ -276,8 +323,60 @@ export function MapCanvas() {
     (e: React.PointerEvent) => {
       if (e.button !== 0 || spaceRef.current) return
       const t = e.target as HTMLElement
-      if (t.closest('.nodrag') || t.closest('textarea, input, button')) return
       const st = useStore.getState()
+
+      // relationship: drag one of its handles, or the line itself, to bend it out of the way.
+      // Its ends stay attached to their topics, sliding round their edges as the curve changes.
+      const handleEl = t.closest('[data-relhandle]') as HTMLElement | null
+      const relEl = handleEl ?? t.closest('[data-relid]')
+      if (relEl && !st.relMode) {
+        const relId = relEl.getAttribute('data-relid')!
+        const which = handleEl?.dataset.relhandle
+        const l = layoutRef.current
+        const rel = activeSheet(st.file).relationships.find((r) => r.id === relId)
+        const edge = l.edges.find((x) => x.relId === relId)
+        const a = rel && l.boxes[rel.from]
+        const b = rel && l.boxes[rel.to]
+        if (!rel || !edge?.ctrl || !a || !b) return
+        const start = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY })
+        const { c1: C1, c2: C2 } = edge.ctrl
+        let active = false
+        let latest: { c1: { x: number; y: number }; c2: { x: number; y: number } } | null = null
+        const move = (ev: PointerEvent) => {
+          if (!active) {
+            if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return
+            active = true
+            useStore.getState().commitEdit()
+            useStore.getState().selectExtra({ kind: 'rel', id: relId })
+          }
+          const p = rf.screenToFlowPosition({ x: ev.clientX, y: ev.clientY })
+          // a curve's middle moves ¾ as far as its control points, so scale up to keep it under the pointer
+          const k = which ? 1 : 4 / 3
+          const dx = (p.x - start.x) * k
+          const dy = (p.y - start.y) * k
+          const n1 = which === '2' ? C1 : [C1[0] + dx, C1[1] + dy]
+          const n2 = which === '1' ? C2 : [C2[0] + dx, C2[1] + dy]
+          latest = {
+            c1: { x: Math.round(n1[0] - a.x), y: Math.round(n1[1] - a.y) },
+            c2: { x: Math.round(n2[0] - b.x), y: Math.round(n2[1] - b.y) },
+          }
+          setRelBend({ id: relId, ...latest })
+        }
+        const up = () => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          if (!active) return
+          suppressPaneClick.current = true
+          window.setTimeout(() => (suppressPaneClick.current = false), 50)
+          setRelBend(null)
+          if (latest) useStore.getState().updateRelationship(relId, latest) // one undo step
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+        return
+      }
+
+      if (t.closest('.nodrag') || t.closest('textarea, input, button')) return
       const nodeEl = t.closest('.react-flow__node') as HTMLElement | null
 
       if (nodeEl) {
@@ -585,6 +684,10 @@ export function MapCanvas() {
           />
         )}
         {preview}
+        {extraSel?.kind === 'rel' && !relMode && (() => {
+          const relEdge = layout.edges.find((x) => x.relId === extraSel.id)
+          return relEdge ? <RelHandles edge={relEdge} color={theme.selection} /> : null
+        })()}
       </ReactFlow>
       {marquee && (
         <div

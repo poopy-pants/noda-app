@@ -42,6 +42,10 @@ export interface Relationship {
   from: string
   to: string
   label?: string
+  /** Hand-shaped curve: control points as offsets from the source (c1) and target (c2) topic centres,
+   *  so the curve keeps its shape when the topics move. Absent = automatic curve. */
+  c1?: { x: number; y: number }
+  c2?: { x: number; y: number }
 }
 
 export interface Summary {

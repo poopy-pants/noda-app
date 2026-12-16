@@ -2,60 +2,71 @@
   <img src="docs/noda-icon.png" alt="Noda icon" width="128" height="128" />
 </p>
 
-# Noda
+<h1 align="center">Noda</h1>
 
-A fast, local-first mind mapping app for macOS, Windows and Linux (Tauri v2), which also runs in a normal browser.
-No accounts, no cloud, no telemetry, no AI — every map stays on your machine. The desktop app's only network call is
-an update check against this project's GitHub releases when it opens.
+<p align="center">
+  <b>A calm, fast mind mapping app that keeps your ideas on your own computer.</b><br/>
+  No accounts. No cloud. No tracking. Just you and your map.
+</p>
 
-## Run it as a website
+<p align="center">
+  <a href="https://github.com/poopy-pants/noda-app/releases/latest"><b>⬇ Download for macOS, Windows or Linux</b></a>
+</p>
 
-```bash
-npm install
-npm run build
-npx serve dist        # or any static file server pointed at the dist folder
-```
+<p align="center">
+  <img src="docs/screenshots/mind-map.png" alt="A mind map in Noda" width="900" />
+</p>
 
-Opening `dist/index.html` straight from disk may not work in every browser; serve the folder instead.
-In the browser, Open uses a file picker and Save/Export download files.
+## Why Noda?
 
-## Run it as a desktop app
+- **Keyboard-first.** Press Tab to add an idea, Enter to add the next one, and keep typing. Your hands never leave the keys.
+- **Private by design.** Maps are saved as files on your machine. Nothing is uploaded anywhere.
+- **Five ways to see your ideas.** Mind Map, Logic Chart, Tree Chart, Timeline and Fishbone. Switch any time.
+- **Make it yours.** Colour themes, light and dark mode, markers and stickers.
+- **Present straight from your map.** Pitch mode turns your branches into slides.
+- **Share it your way.** Export to PNG, SVG or Markdown.
+- **Always up to date.** Noda checks for new versions when it opens and updates itself in one click.
 
-Needs Node 20+ and the Rust toolchain (`rustup`, plus the Tauri v2 system prerequisites for your OS).
+## A quick look
 
-```bash
-npm install
-npm run tauri dev      # development window
-npm run release        # publish a new version (see below)
-```
+| Tree Chart | Fishbone |
+| --- | --- |
+| <img src="docs/screenshots/tree-chart.png" alt="Tree chart layout" /> | <img src="docs/screenshots/fishbone.png" alt="Fishbone layout" /> |
 
-Updates are signed, so they need `keys/noda-updater.key` (made once with `npx tauri signer generate`).
-**Keep that key private and backed up.** It is git-ignored. If it's lost, installed copies can never accept another update.
+| Dark theme | Stickers and markers |
+| --- | --- |
+| <img src="docs/screenshots/dark-theme.png" alt="Dark theme" /> | <img src="docs/screenshots/stickers.png" alt="Stickers panel" /> |
 
-## Shipping an update
+## Install
 
-When Noda opens, it reads `latest.json` from the newest release at https://github.com/poopy-pants/noda-app/releases.
-If that version is higher than the installed one, it offers **Update** / **Not now**. Update downloads and installs the
-new version, then quits and reopens Noda with the same map open. **Map → Updates → Check for updates** does the same check
-on demand and tells you the result.
+1. Go to the [latest release](https://github.com/poopy-pants/noda-app/releases/latest).
+2. Download the file for your computer:
+   - **Mac:** the `.dmg` file
+   - **Windows:** the `.exe` or `.msi` file
+   - **Linux:** the `.AppImage`, `.deb` or `.rpm` file
+3. Open it and follow the usual install steps.
 
-`npm run release` (or `npm run release -- minor` / `major`) bumps the version, commits, tags and pushes. GitHub Actions
-(`.github/workflows/release.yml`) then builds the installers for macOS, Windows and Linux. It signs the updates and
-attaches `latest.json` to the release.
+> **Mac users:** the first time you open Noda, right-click the app and choose **Open**.
+> macOS shows a warning for apps that aren't from the App Store; you only need to do this once.
 
-**One-time setup:** in the GitHub repo, go to Settings → Secrets and variables → Actions → New repository secret. Name it
-`TAURI_SIGNING_PRIVATE_KEY` and paste the whole contents of `keys/noda-updater.key` as the value. Without this secret the
-release build stops with an error, because a release without signed update files is invisible to installed copies.
+### Staying up to date
 
-The macOS build is not notarised. On another Mac, right-click Noda → Open the first time to get past Gatekeeper.
-App icons are generated from `src-tauri/icons/source/noda-icon-mac.png` with `npx tauri icon`. The original artwork is
-`src-tauri/icons/source/noda-artwork.jpeg`. The in-app icons (`public/favicon.png`, `public/noda-icon.png`) and the
-README image (`docs/noda-icon.png`) are made from the same artwork.
+When a new version is out, Noda tells you as soon as you open it. Click **Update** and it installs the new version
+and reopens with your map exactly where you left it. You can also check any time under **Map → Updates**.
 
-On the desktop, Open/Save/Export use native file dialogs and write `.json`, `.md`, `.png` and `.svg` files directly
-(permissions are in `src-tauri/capabilities/default.json`).
+<p align="center">
+  <img src="docs/screenshots/update-prompt.png" alt="Update prompt" width="700" />
+</p>
 
-## Keyboard
+## Getting started in 30 seconds
+
+1. Open Noda. You'll see a **Central Topic** to start from.
+2. Press **Tab** to add a sub-idea, type, then press **Enter** to add another next to it.
+3. Drag topics around to reorganise them.
+4. Use the panel on the right to change the layout, colours and style.
+5. Press **Cmd/Ctrl+S** to save your map.
+
+## Keyboard shortcuts
 
 | Keys | Action |
 | --- | --- |
@@ -73,7 +84,58 @@ On the desktop, Open/Save/Export use native file dialogs and write `.json`, `.md
 
 Drag a topic onto another to move the branch there (drop on its top or bottom edge to reorder).
 
-## Structure of the code
+---
+
+## For developers
+
+Noda is built with [Tauri v2](https://tauri.app), React and TypeScript. It also runs as a normal website.
+
+### Run it as a website
+
+```bash
+npm install
+npm run build
+npx serve dist        # or any static file server pointed at the dist folder
+```
+
+Opening `dist/index.html` straight from disk may not work in every browser; serve the folder instead.
+In the browser, Open uses a file picker and Save/Export download files.
+
+### Run it as a desktop app
+
+Needs Node 20+ and the Rust toolchain (`rustup`, plus the Tauri v2 system prerequisites for your OS).
+
+```bash
+npm install
+npm run tauri dev      # development window
+```
+
+### Shipping an update
+
+`npm run release` (or `npm run release -- minor` / `major`) bumps the version, commits, tags and pushes.
+GitHub Actions (`.github/workflows/release.yml`) then builds installers for macOS, Windows and Linux, signs the
+updates and attaches `latest.json` to the release. Installed copies read that file when they open.
+
+**One-time setup:** updates are signed with `keys/noda-updater.key` (git-ignored; **keep it private and backed up**,
+because if it's lost, installed copies can never accept another update). In the GitHub repo, go to
+Settings → Secrets and variables → Actions and add:
+
+- `TAURI_SIGNING_PRIVATE_KEY`: the whole contents of `keys/noda-updater.key`
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: the key's password (leave empty if it has none)
+
+The public half of the key (`keys/noda-updater.key.pub`) goes in `src-tauri/tauri.conf.json` under
+`plugins → updater → pubkey`.
+
+### Icons
+
+App icons are generated from `src-tauri/icons/source/noda-icon-mac.png` with `npx tauri icon`. The original artwork is
+`src-tauri/icons/source/noda-artwork.jpeg`. The in-app icons (`public/favicon.png`, `public/noda-icon.png`) and the
+README image (`docs/noda-icon.png`) are made from the same artwork.
+
+On the desktop, Open/Save/Export use native file dialogs and write `.json`, `.md`, `.png` and `.svg` files directly
+(permissions are in `src-tauri/capabilities/default.json`).
+
+### Structure of the code
 
 - `src/model` – data types, themes, palettes, defaults
 - `src/store` – Zustand store with zundo undo/redo

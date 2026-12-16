@@ -46,7 +46,15 @@ function PathEdgeImpl({ data }: EdgeProps) {
   return (
     <g style={{ opacity: d.ghost ? 0.3 : 1, transition: 'opacity 120ms' }}>
       {e.kind === 'relationship' && (
-        <path d={e.path} fill="none" stroke="transparent" strokeWidth={16} className="react-flow__edge-interaction" />
+        <path
+          d={e.path}
+          fill="none"
+          stroke="transparent"
+          strokeWidth={16}
+          className="react-flow__edge-interaction"
+          data-relid={e.relId}
+          style={{ cursor: d.selected ? 'move' : 'pointer' }}
+        />
       )}
       {d.selected && <path d={e.path} fill="none" stroke={d.selectionColor} strokeOpacity={0.25} strokeWidth={e.width + 6} />}
       <path
@@ -57,7 +65,8 @@ function PathEdgeImpl({ data }: EdgeProps) {
         strokeDasharray={e.dashed ? '6 5' : undefined}
         strokeLinecap="round"
         strokeLinejoin="round"
-        style={{ pointerEvents: e.kind === 'relationship' ? 'stroke' : 'none' }}
+        data-relid={e.relId}
+        style={{ pointerEvents: e.kind === 'relationship' ? 'stroke' : 'none', cursor: d.selected ? 'move' : 'pointer' }}
       />
       {e.arrow && (
         <path
@@ -71,9 +80,11 @@ function PathEdgeImpl({ data }: EdgeProps) {
         <EdgeLabelRenderer>
           <div
             className="nodrag nopan absolute"
+            data-relid={d.editing ? undefined : e.relId}
             style={{
               transform: `translate(-50%, -50%) translate(${e.label.x}px, ${e.label.y}px)`,
               pointerEvents: 'all',
+              cursor: d.editing ? undefined : d.selected ? 'move' : 'pointer',
             }}
             onDoubleClick={(ev) => {
               ev.stopPropagation()

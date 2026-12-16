@@ -55,6 +55,8 @@ export interface EdgeOut {
   arrow?: { x: number; y: number; angle: number }
   label?: { x: number; y: number; text: string }
   relId?: string
+  /** Relationship curve geometry, for the drag handles: start, control points, end. */
+  ctrl?: { p0: [number, number]; c1: [number, number]; c2: [number, number]; p3: [number, number] }
 }
 
 export interface LayoutResult {
@@ -634,6 +636,8 @@ export interface LayoutOptions {
   draft?: { id: string; text: string; kind: 'node' | 'summary' | 'rel' } | null
   /** Live width while the user drags a topic's resize handle. */
   resize?: { id: string; width: number } | null
+  /** Live curve while the user drags a relationship or one of its handles (offsets as in Relationship). */
+  relBend?: { id: string; c1: { x: number; y: number }; c2: { x: number; y: number } } | null
 }
 
 /** Moves every coordinate of an absolute SVG path (M, L, C, Q, H, V commands). */
@@ -799,8 +803,12 @@ export function computeLayout(sheet: Sheet, opts: LayoutOptions = {}): LayoutRes
     const nx = -dy / len
     const ny = dx / len
     const bend = Math.min(160, len * 0.3)
-    const c1 = [a.x + dx * 0.25 + nx * bend, a.y + dy * 0.25 + ny * bend]
-    const c2 = [a.x + dx * 0.75 + nx * bend, a.y + dy * 0.75 + ny * bend]
+    const live = opts.relBend?.id === r.id ? opts.relBend : null
+    const o1 = live?.c1 ?? r.c1
+    const o2 = live?.c2 ?? r.c2
+    // shaped by hand (offsets follow their topics) or the automatic gentle arc
+    const c1: [number, number] = o1 ? [a.x + o1.x, a.y + o1.y] : [a.x + dx * 0.25 + nx * bend, a.y + dy * 0.25 + ny * bend]
+    const c2: [number, number] = o2 ? [b.x + o2.x, b.y + o2.y] : [a.x + dx * 0.75 + nx * bend, a.y + dy * 0.75 + ny * bend]
     const p0 = clipToBox(a, c1)
     const p3 = clipToBox(b, c2)
     const end = [p3[0] - Math.cos(Math.atan2(p3[1] - c2[1], p3[0] - c2[0])) * 6, p3[1] - Math.sin(Math.atan2(p3[1] - c2[1], p3[0] - c2[0])) * 6]
@@ -820,6 +828,7 @@ export function computeLayout(sheet: Sheet, opts: LayoutOptions = {}): LayoutRes
       dashed: true,
       arrow: { x: p3[0], y: p3[1], angle: (angle * 180) / Math.PI },
       label: { x: mid[0], y: mid[1], text: draft ?? r.label ?? '' },
+      ctrl: { p0: [p0[0], p0[1]], c1, c2, p3: [p3[0], p3[1]] },
     })
   }
 
