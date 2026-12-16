@@ -1,41 +1,77 @@
-<div align="center">
-  <img src="src-tauri/icons/128x128@2x.png" alt="Noda Logo" width="96" height="96" />
-  <h1>Noda</h1>
-  <p><strong>A fast, minimalist, local-first mind mapping app for macOS, Windows, and Linux.</strong></p>
-  <p>No AI bloat. No accounts. No subscriptions. Just pure, structured thinking.</p>
-</div>
+# Noda
 
----
+A fast, local-first mind mapping app for macOS, Windows and Linux (Tauri v2), which also runs in a normal browser.
+No accounts, no cloud, no telemetry, no AI — every map stays on your machine. The desktop app's only network call is
+an update check against this project's GitHub releases when it opens.
 
-## ✨ Features
+## Run it as a website
 
-* **Keyboard-First Workflow:** Create, navigate, and reorganize complex maps without lifting your hands off the keyboard.
-* **Multiple Diagram Structures:** Switch seamlessly between **Balanced Mind Map**, **Logic Chart (Left/Right)**, **Tree / Org Chart**, **Timeline**, and **Fishbone (Ishikawa)** layouts.
-* **Clean Themes & Color Inheritance:** Built-in light, dark, warm paper, and blueprint themes with automatic rainbow branch color inheritance.
-* **100% Local & Offline:** Your data stays on your machine in clean, human-readable `.json` files.
-* **Flexible Export:** Export your diagrams to **PNG**, **SVG**, or **Markdown** outlines.
-* **Lightweight Native Performance:** Built with **Tauri v2**, **React**, and **TypeScript** for instant startup and minimal memory usage across macOS, Windows, and Linux.
+```bash
+npm install
+npm run build
+npx serve dist        # or any static file server pointed at the dist folder
+```
 
----
+Opening `dist/index.html` straight from disk may not work in every browser; serve the folder instead.
+In the browser, Open uses a file picker and Save/Export download files.
 
-## ⌨️ Keyboard Shortcuts
+## Run it as a desktop app
 
-| Action | Shortcut |
-| :--- | :--- |
-| **Add Child Node** | `Tab` |
-| **Add Sibling Node** | `Enter` |
-| **Edit Node Text** | `Double-Click` or `F2` |
-| **Delete Node / Branch** | `Backspace` or `Delete` |
-| **Navigate Nodes** | `Arrow Keys` |
-| **Undo / Redo** | `Cmd/Ctrl + Z` / `Cmd/Ctrl + Shift + Z` |
-| **Pan Canvas** | `Space + Drag` or `Middle-Click Drag` |
-| **Zoom In / Out** | `Cmd/Ctrl + Scroll` |
+Needs Node 20+ and the Rust toolchain (`rustup`, plus the Tauri v2 system prerequisites for your OS).
 
----
+```bash
+npm install
+npm run tauri dev      # development window
+npm run release        # macOS: signed Noda.app + .dmg + update files in release/v<version>/
+```
 
-## 🚀 Getting Started
+Builds are signed for the updater, so they need `keys/noda-updater.key` (made once with `npx tauri signer generate`).
+**Keep that key private and backed up.** It is git-ignored. If it's lost, installed copies can never accept another update.
 
-### Prerequisites
-* [Node.js](https://nodejs.org/) (v18 or later)
-* [Rust & Cargo](https://www.rust-lang.org/tools/install)
-* Platform-specific Tauri v2 build dependencies (see the [Tauri Prerequisites Guide](https://v2.tauri.app/start/prerequisites/))
+## Shipping an update
+
+When Noda opens it reads `latest.json` from the newest release at https://github.com/poopy-pants/noda-app/releases.
+If that version is higher than the installed one, it offers **Update** / **Not now**. Update downloads, installs,
+then quits and reopens Noda with the same map open.
+
+```bash
+npm run release -- 0.2.0 "What's new in this version"
+```
+
+This sets the version everywhere, builds, signs, and puts three files in `release/v0.2.0/`. Create a release tagged `v0.2.0`
+on GitHub, attach all three files (`latest.json`, the `.app.tar.gz` and the `.dmg`) and publish it. Don't mark it as a draft
+or pre-release, because then the app won't see it. The build is for Apple-silicon Macs (the Mac it's built on).
+
+The macOS build is not notarised. On another Mac, right-click Noda → Open the first time to get past Gatekeeper.
+App icons are generated from `src-tauri/icons/source/noda-icon-mac.png` with `npx tauri icon`.
+
+On the desktop, Open/Save/Export use native file dialogs and write `.json`, `.md`, `.png` and `.svg` files directly
+(permissions are in `src-tauri/capabilities/default.json`).
+
+## Keyboard
+
+| Keys | Action |
+| --- | --- |
+| Tab | Add subtopic and start typing |
+| Enter | Edit the selected topic · Enter again finishes typing |
+| Shift+Enter | Add sibling after · Alt+Shift+Enter adds above |
+| F2 / Space / double-click | Edit topic text (or just start typing) |
+| Right-click / double-click empty canvas, ⇧⌘Enter | New central topic |
+| Delete / Backspace | Delete topic and its branch (the central topic is protected) |
+| Arrow keys | Move between topics · Alt+↑/↓ reorders siblings |
+| Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z | Undo / redo |
+| Cmd/Ctrl+S, Cmd/Ctrl+Shift+S, Cmd/Ctrl+O | Save, Save as, Open |
+| Cmd/Ctrl+C / X / V | Copy, cut, paste branches |
+| Cmd/Ctrl+/ | Collapse / expand |
+| Cmd/Ctrl+= / - / 0 | Zoom in / out / fit |
+
+Drag a topic onto another to move the branch there (drop on its top or bottom edge to reorder).
+
+## Structure of the code
+
+- `src/model` – data types, themes, palettes, defaults
+- `src/store` – Zustand store with zundo undo/redo
+- `src/layout` – d3-hierarchy based layouts: Mind Map, Logic Chart (right/left), Tree Chart, Timeline, Fishbone
+- `src/canvas` – React Flow canvas, topic and connector rendering
+- `src/ui` – toolbar, inspector (Style / Pitch / Map, markers & stickers), outline, Pitch mode
+- `src/services` – `fileService.ts` (Tauri dialog/fs with browser fallback) and exporters (PNG, SVG, Markdown)

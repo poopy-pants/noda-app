@@ -1,0 +1,161 @@
+@import 'tailwindcss';
+@import '@xyflow/react/dist/style.css';
+
+/* App chrome tokens. Light is the default; dark mirrors the reference screenshots. */
+:root,
+[data-appearance='light'] {
+  --ui-bg: #e9e9ed;
+  --ui-panel: #ffffff;
+  --ui-elevated: #ffffff;
+  --ui-border: #e2e2e8;
+  --ui-hover: #f0f0f4;
+  --ui-field: #f3f3f6;
+  --ui-segment: #ececf0;
+  --ui-active: #ffffff;
+  --ui-text: #1d1d22;
+  --ui-muted: #62626c;
+  --ui-subtle: #767680;
+  --ui-shadow: 0 8px 28px rgba(20, 20, 30, 0.12), 0 1px 3px rgba(20, 20, 30, 0.08);
+  color-scheme: light;
+}
+
+/* Dark: every text token clears WCAG AA (4.5:1) on the panel colour; borders are visible against panels and fields. */
+[data-appearance='dark'] {
+  --ui-bg: #121214;
+  --ui-panel: #1d1e21;
+  --ui-elevated: #2a2b30;
+  --ui-border: #3c3d44;
+  --ui-hover: #383940;
+  --ui-field: #28292e;
+  --ui-segment: #2b2c31;
+  --ui-active: #4a4b53;
+  --ui-text: #f4f4f6;
+  --ui-muted: #c4c4cc;
+  --ui-subtle: #9a9aa6;
+  --ui-shadow: 0 10px 32px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-ui-bg: var(--ui-bg);
+  --color-ui-panel: var(--ui-panel);
+  --color-ui-elevated: var(--ui-elevated);
+  --color-ui-border: var(--ui-border);
+  --color-ui-hover: var(--ui-hover);
+  --color-ui-field: var(--ui-field);
+  --color-ui-segment: var(--ui-segment);
+  --color-ui-active: var(--ui-active);
+  --color-ui-text: var(--ui-text);
+  --color-ui-muted: var(--ui-muted);
+  --color-ui-subtle: var(--ui-subtle);
+  --shadow-ui: var(--ui-shadow);
+}
+
+@theme {
+  --color-accent: #2f80ed;
+  --color-accent-strong: #1f6fd8;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --text-2xs: 11px;
+  --spacing-toolbar: 44px;
+  --spacing-inspector: 260px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-sans);
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+textarea,
+input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+button {
+  cursor: default;
+}
+
+.react-flow__node {
+  cursor: default;
+}
+.react-flow__node.dragging {
+  cursor: grabbing;
+  opacity: 0.85;
+}
+.react-flow__pane {
+  cursor: default;
+}
+.react-flow__pane.dragging {
+  cursor: grabbing;
+}
+/* Space held = hand tool */
+.space-pan .react-flow__pane,
+.space-pan .react-flow__node,
+.space-pan .react-flow__node * {
+  cursor: grab !important;
+}
+.space-pan .react-flow__pane.dragging {
+  cursor: grabbing !important;
+}
+.dragging-topic,
+.dragging-topic * {
+  cursor: grabbing !important;
+}
+.react-flow__edge-path,
+.react-flow__connection-path {
+  stroke: none;
+}
+
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-border) transparent;
+}
+
+select.ui-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%238a8a94' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  padding-right: 24px;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pop-in {
+  animation: pop-in 140ms ease-out;
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.slide-item {
+  animation: slide-in 260ms ease-out both;
+}

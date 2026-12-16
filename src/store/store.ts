@@ -1,0 +1,656 @@
+import { create } from 'zustand'
+import { temporal } from 'zundo'
+import type {
+  Appearance, BranchLayout, MapFile, MapSettings, NodeItem, NodeStyle, Relationship, Sheet, Summary,
+} from '../model/types'
+import { blankSheet, depthOf, descendants, isAncestor, normalizeFile, sampleFile, blankFile, uid } from '../model/defaults'
+import { markerGroupOf } from '../markers/markers'
+import { themeById } from '../model/themes'
+import { getCurrentLayout } from '../layout/current'
+
+export type InspectorTab = 'style' | 'pitch' | 'map'
+export type PanelKind = 'format' | 'markers'
+
+export interface EditState {
+  kind: 'node' | 'summary' | 'rel'
+  id: string
+  text: string
+  original: string
+}
+
+interface UIState {
+  selectedIds: string[]
+  extraSel: { kind: 'rel' | 'summary'; id: string } | null
+  editing: EditState | null
+  inspectorOpen: boolean
+  inspectorTab: InspectorTab
+  panel: PanelKind
+  markerTab: 'marker' | 'sticker'
+  relMode: { from: string } | null
+  pitchOpen: boolean
+  outlineOpen: boolean
+  filePath: string | null
+  dirty: boolean
+  appearance: Appearance
+  toast: string | null
+  zen: boolean
+  resizing: { id: string; width: number } | null
+  fitRequest: number
+  focusRequest: { id: string; n: number } | null
+}
+
+interface Actions {
+  // selection & UI
+  select: (ids: string[], additive?: boolean) => void
+  selectExtra: (sel: UIState['extraSel']) => void
+  clearSelection: () => void
+  setUI: (p: Partial<UIState>) => void
+  showToast: (msg: string) => void
+  requestFit: () => void
+  // editing
+  startEdit: (id: string, kind?: EditState['kind'], selectAll?: boolean) => void
+  setDraft: (text: string) => void
+  commitEdit: () => void
+  cancelEdit: () => void
+  // structure edits
+  addChild: (parentId?: string) => string | null
+  addSibling: (id?: string, before?: boolean) => string | null
+  deleteSelected: () => void
+  deleteNodes: (ids: string[]) => void
+  toggleCollapse: (id: string) => void
+  setCollapsedAll: (collapsed: boolean) => void
+  moveNode: (id: string, newParentId: string, index?: number) => void
+  moveAmongSiblings: (id: string, delta: number) => void
+  setText: (id: string, text: string) => void
+  updateStyle: (ids: string[], patch: Partial<NodeStyle>, key?: string) => void
+  resetStyle: (ids: string[]) => void
+  setBranchLayout: (ids: string[], layout: BranchLayout | undefined) => void
+  toggleMarker: (ids: string[], markerId: string) => void
+  setSticker: (ids: string[], sticker: string | undefined) => void
+  // overlays
+  startRelationship: () => void
+  finishRelationship: (to: string) => void
+  updateRelationship: (id: string, patch: Partial<Relationship>) => void
+  deleteRelationship: (id: string) => void
+  addSummary: () => void
+  addCentralTopic: (at?: { x: number; y: number }) => void
+  setFloatingPos: (id: string, x: number, y: number) => void
+  toggleZen: () => void
+  updateSummary: (id: string, patch: Partial<Summary>) => void
+  deleteSummary: (id: string) => void
+  // clipboard
+  copySelection: () => void
+  cutSelection: () => void
+  paste: () => void
+  // map settings
+  updateSettings: (patch: Partial<MapSettings>, key?: string) => void
+  applyTheme: (themeId: string) => void
+  // sheets & files
+  addSheet: () => void
+  switchSheet: (id: string) => void
+  renameSheet: (id: string, title: string) => void
+  deleteSheet: (id: string) => void
+  setTitle: (title: string) => void
+  newFile: () => void
+  loadFile: (raw: unknown, path: string | null) => void
+  markSaved: (path: string | null, title?: string) => void
+}
+
+export type Store = UIState & Actions & { file: MapFile }
+
+// ---------- undo coalescing (e.g. dragging a colour slider = one undo step) ----------
+let pendingKey: string | null = null
+let lastKey: string | null = null
+let lastTime = 0
+
+// ---------- helpers ----------
+export const activeSheet = (file: MapFile): Sheet => file.sheets.find((s) => s.id === file.activeSheetId) ?? file.sheets[0]
+
+const AUTOSAVE_KEY = 'loommap:autosave:v1'
+const PREFS_KEY = 'loommap:prefs:v1'
+
+function loadInitial(): { file: MapFile; path: string | null } {
+  try {
+    const raw = localStorage.getItem(AUTOSAVE_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      return { file: normalizeFile(parsed.file), path: parsed.path ?? null }
+    }
+  } catch {
+    /* ignore corrupt autosave */
+  }
+  return { file: sampleFile(), path: null }
+}
+
+function loadPrefs(): { appearance: Appearance; inspectorOpen: boolean } {
+  try {
+    const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}')
+    return { appearance: p.appearance === 'dark' ? 'dark' : 'light', inspectorOpen: p.inspectorOpen !== false }
+  } catch {
+    return { appearance: 'light', inspectorOpen: true }
+  }
+}
+
+let clipboard: { nodes: NodeItem[]; roots: string[] } | null = null
+
+const initial = loadInitial()
+const prefs = loadPrefs()
+
+export const useStore = create<Store>()(
+  temporal(
+    (set, get) => {
+      /** Immutable update of the active sheet. Returns whatever fn returns. */
+      const mutate = <T,>(fn: (sheet: Sheet) => T, key: string | null = null): T => {
+        const file = get().file
+        const sheet = structuredClone(activeSheet(file))
+        const result = fn(sheet)
+        pendingKey = key
+        set({
+          file: { ...file, sheets: file.sheets.map((s) => (s.id === sheet.id ? sheet : s)) },
+          dirty: true,
+        })
+        pendingKey = null
+        return result
+      }
+
+      const newNode = (sheet: Sheet, parentId: string): NodeItem => {
+        const depth = depthOf(sheet, parentId) + 1
+        const n: NodeItem = { id: uid(), text: depth === 1 ? 'Main Topic' : 'Subtopic', parentId, children: [] }
+        sheet.nodes[n.id] = n
+        return n
+      }
+
+      const removeSubtree = (sheet: Sheet, id: string) => {
+        const node = sheet.nodes[id]
+        if (!node || id === sheet.rootId) return
+        const all = [id, ...descendants(sheet, id)]
+        if (node.parentId) {
+          const parent = sheet.nodes[node.parentId]
+          parent.children = parent.children.filter((c) => c !== id)
+        } else {
+          sheet.floating = (sheet.floating ?? []).filter((f) => f.id !== id)
+        }
+        all.forEach((nid) => delete sheet.nodes[nid])
+        const gone = new Set(all)
+        sheet.relationships = sheet.relationships.filter((r) => !gone.has(r.from) && !gone.has(r.to))
+        sheet.summaries = sheet.summaries.filter((s) => !gone.has(s.fromId) && !gone.has(s.toId) && !gone.has(s.parentId))
+      }
+
+      return {
+        file: initial.file,
+        selectedIds: [],
+        extraSel: null,
+        editing: null,
+        inspectorOpen: prefs.inspectorOpen,
+        inspectorTab: 'map',
+        panel: 'format',
+        markerTab: 'marker',
+        relMode: null,
+        pitchOpen: false,
+        outlineOpen: false,
+        filePath: initial.path,
+        dirty: false,
+        appearance: prefs.appearance,
+        toast: null,
+        zen: false,
+        resizing: null,
+        fitRequest: 0,
+        focusRequest: null,
+
+        // ---------- selection ----------
+        select: (ids, additive = false) => {
+          const cur = get().selectedIds
+          let next = ids
+          if (additive) {
+            const s = new Set(cur)
+            ids.forEach((id) => (s.has(id) ? s.delete(id) : s.add(id)))
+            next = [...s]
+          }
+          set({ selectedIds: next, extraSel: null, inspectorTab: next.length && get().inspectorTab === 'map' ? 'style' : get().inspectorTab })
+        },
+        selectExtra: (sel) => set({ extraSel: sel, selectedIds: [] }),
+        clearSelection: () =>
+          set({ selectedIds: [], extraSel: null, relMode: null, inspectorTab: get().inspectorTab === 'style' ? 'map' : get().inspectorTab }),
+        setUI: (p) => set(p),
+        showToast: (msg) => {
+          set({ toast: msg })
+          window.setTimeout(() => get().toast === msg && set({ toast: null }), 2600)
+        },
+        requestFit: () => set({ fitRequest: get().fitRequest + 1 }),
+
+        // ---------- editing ----------
+        startEdit: (id, kind = 'node') => {
+          const sheet = activeSheet(get().file)
+          let text = ''
+          if (kind === 'node') text = sheet.nodes[id]?.text ?? ''
+          if (kind === 'summary') text = sheet.summaries.find((s) => s.id === id)?.text ?? ''
+          if (kind === 'rel') text = sheet.relationships.find((r) => r.id === id)?.label ?? ''
+          if (kind === 'node' && !sheet.nodes[id]) return
+          set({ editing: { kind, id, text, original: text } })
+        },
+        setDraft: (text) => {
+          const e = get().editing
+          if (e) set({ editing: { ...e, text } })
+        },
+        commitEdit: () => {
+          const e = get().editing
+          if (!e) return
+          set({ editing: null })
+          const text = e.kind === 'rel' ? e.text.trim() : e.text.trim() || e.original || 'Topic'
+          if (text === e.original) return
+          if (e.kind === 'node') get().setText(e.id, text)
+          if (e.kind === 'summary') get().updateSummary(e.id, { text })
+          if (e.kind === 'rel') get().updateRelationship(e.id, { label: text })
+        },
+        cancelEdit: () => set({ editing: null }),
+
+        // ---------- structure ----------
+        addChild: (parentId) => {
+          const pid = parentId ?? get().selectedIds[0] ?? activeSheet(get().file).rootId
+          if (!activeSheet(get().file).nodes[pid]) return null
+          get().commitEdit()
+          const id = mutate((sheet) => {
+            const parent = sheet.nodes[pid]
+            parent.collapsed = false
+            const n = newNode(sheet, pid)
+            parent.children.push(n.id)
+            return n.id
+          })
+          set({ selectedIds: [id], extraSel: null })
+          get().startEdit(id)
+          set({ focusRequest: { id, n: Date.now() } })
+          return id
+        },
+        addSibling: (id, before = false) => {
+          const sid = id ?? get().selectedIds[0]
+          const sheet0 = activeSheet(get().file)
+          if (!sid || !sheet0.nodes[sid]) return null
+          if (!sheet0.nodes[sid].parentId) return get().addChild(sid)
+          get().commitEdit()
+          const nid = mutate((sheet) => {
+            const parent = sheet.nodes[sheet.nodes[sid].parentId!]
+            const n = newNode(sheet, parent.id)
+            const idx = parent.children.indexOf(sid)
+            parent.children.splice(before ? idx : idx + 1, 0, n.id)
+            return n.id
+          })
+          set({ selectedIds: [nid], extraSel: null })
+          get().startEdit(nid)
+          set({ focusRequest: { id: nid, n: Date.now() } })
+          return nid
+        },
+        deleteSelected: () => {
+          const { extraSel, selectedIds } = get()
+          if (extraSel?.kind === 'rel') return get().deleteRelationship(extraSel.id)
+          if (extraSel?.kind === 'summary') return get().deleteSummary(extraSel.id)
+          get().deleteNodes(selectedIds)
+        },
+        deleteNodes: (ids) => {
+          const sheet0 = activeSheet(get().file)
+          const targets = ids.filter((id) => sheet0.nodes[id] && id !== sheet0.rootId)
+          if (!targets.length) {
+            if (ids.includes(sheet0.rootId)) get().showToast('The main central topic can’t be deleted')
+            return
+          }
+          // choose what to select afterwards
+          const first = sheet0.nodes[targets[0]]
+          let nextSel = sheet0.rootId
+          if (first.parentId) {
+            const siblings = sheet0.nodes[first.parentId].children
+            const idx = siblings.indexOf(first.id)
+            const remaining = siblings.filter((s) => !targets.includes(s))
+            nextSel = remaining[Math.min(idx, remaining.length - 1)] ?? first.parentId
+          }
+          mutate((sheet) => targets.forEach((id) => removeSubtree(sheet, id)))
+          const after = activeSheet(get().file)
+          set({ selectedIds: after.nodes[nextSel] ? [nextSel] : [after.rootId], editing: null })
+        },
+        toggleCollapse: (id) =>
+          mutate((sheet) => {
+            const n = sheet.nodes[id]
+            if (n && n.children.length) n.collapsed = !n.collapsed
+          }),
+        setCollapsedAll: (collapsed) =>
+          mutate((sheet) => {
+            Object.values(sheet.nodes).forEach((n) => {
+              if (n.parentId && n.children.length) n.collapsed = collapsed
+            })
+          }),
+        moveNode: (id, newParentId, index) => {
+          const sheet0 = activeSheet(get().file)
+          const node = sheet0.nodes[id]
+          if (!node || id === sheet0.rootId || id === newParentId || isAncestor(sheet0, id, newParentId)) return
+          mutate((sheet) => {
+            const n = sheet.nodes[id]
+            if (n.parentId) {
+              const oldParent = sheet.nodes[n.parentId]
+              oldParent.children = oldParent.children.filter((c) => c !== id)
+            } else {
+              // an extra central topic joins a tree and becomes a normal branch
+              sheet.floating = (sheet.floating ?? []).filter((f) => f.id !== id)
+            }
+            const np = sheet.nodes[newParentId]
+            np.collapsed = false
+            const i = index === undefined ? np.children.length : Math.max(0, Math.min(index, np.children.length))
+            np.children.splice(i, 0, id)
+            n.parentId = newParentId
+            // summaries that referenced the moved node in its old range are dropped
+            sheet.summaries = sheet.summaries.filter((s) => s.fromId !== id && s.toId !== id)
+          })
+        },
+        moveAmongSiblings: (id, delta) =>
+          mutate((sheet) => {
+            const n = sheet.nodes[id]
+            if (!n?.parentId) return
+            const kids = sheet.nodes[n.parentId].children
+            const i = kids.indexOf(id)
+            const j = Math.max(0, Math.min(kids.length - 1, i + delta))
+            if (i === j) return
+            kids.splice(i, 1)
+            kids.splice(j, 0, id)
+          }),
+        setText: (id, text) =>
+          mutate((sheet) => {
+            if (sheet.nodes[id]) sheet.nodes[id].text = text
+          }),
+        updateStyle: (ids, patch, key) =>
+          mutate((sheet) => {
+            ids.forEach((id) => {
+              const n = sheet.nodes[id]
+              if (!n) return
+              const style: NodeStyle = { ...(n.style ?? {}), ...patch }
+              ;(Object.keys(style) as (keyof NodeStyle)[]).forEach((k) => style[k] === undefined && delete style[k])
+              n.style = style
+            })
+          }, key ? `style:${ids.join(',')}:${key}` : null),
+        resetStyle: (ids) =>
+          mutate((sheet) => {
+            ids.forEach((id) => sheet.nodes[id] && delete sheet.nodes[id].style)
+          }),
+        setBranchLayout: (ids, layout) =>
+          mutate((sheet) => {
+            ids.forEach((id) => {
+              const n = sheet.nodes[id]
+              if (!n) return
+              if (layout) n.layout = layout
+              else delete n.layout
+            })
+          }),
+        toggleMarker: (ids, markerId) => {
+          if (!ids.length) return get().showToast('Select a topic first')
+          mutate((sheet) => {
+            const group = markerGroupOf(markerId)
+            const firstHas = sheet.nodes[ids[0]]?.markers?.includes(markerId)
+            ids.forEach((id) => {
+              const n = sheet.nodes[id]
+              if (!n) return
+              const rest = (n.markers ?? []).filter((m) => markerGroupOf(m) !== group)
+              n.markers = firstHas ? rest : [...rest, markerId]
+            })
+          })
+        },
+        setSticker: (ids, sticker) => {
+          if (!ids.length) return get().showToast('Select a topic first')
+          mutate((sheet) => {
+            ids.forEach((id) => {
+              const n = sheet.nodes[id]
+              if (!n) return
+              if (sticker && n.sticker !== sticker) n.sticker = sticker
+              else delete n.sticker
+            })
+          })
+        },
+
+        // ---------- overlays ----------
+        startRelationship: () => {
+          const from = get().selectedIds[0]
+          if (!from) return get().showToast('Select a topic, then click Relationship')
+          set({ relMode: { from } })
+          get().showToast('Click another topic to connect it — Esc to cancel')
+        },
+        finishRelationship: (to) => {
+          const rm = get().relMode
+          set({ relMode: null, toast: null })
+          if (!rm || rm.from === to) return
+          const id = uid('r')
+          mutate((sheet) => {
+            sheet.relationships.push({ id, from: rm.from, to, label: '' })
+          })
+          set({ extraSel: { kind: 'rel', id }, selectedIds: [] })
+        },
+        updateRelationship: (id, patch) =>
+          mutate((sheet) => {
+            const r = sheet.relationships.find((x) => x.id === id)
+            if (r) Object.assign(r, patch)
+          }),
+        deleteRelationship: (id) => {
+          mutate((sheet) => {
+            sheet.relationships = sheet.relationships.filter((r) => r.id !== id)
+          })
+          set({ extraSel: null })
+        },
+        addSummary: () => {
+          const sheet0 = activeSheet(get().file)
+          const sel = get().selectedIds.filter((id) => sheet0.nodes[id]?.parentId)
+          if (!sel.length) return get().showToast('Select one or more sibling topics to summarise')
+          const parentId = sheet0.nodes[sel[0]].parentId!
+          if (sel.some((id) => sheet0.nodes[id].parentId !== parentId)) return get().showToast('A summary can only group siblings')
+          const kids = sheet0.nodes[parentId].children
+          const idxs = sel.map((id) => kids.indexOf(id)).sort((a, b) => a - b)
+          const id = uid('sum')
+          mutate((sheet) => {
+            sheet.summaries.push({ id, parentId, fromId: kids[idxs[0]], toId: kids[idxs[idxs.length - 1]], text: 'Summary' })
+          })
+          set({ extraSel: { kind: 'summary', id }, selectedIds: [] })
+          get().startEdit(id, 'summary')
+        },
+        addCentralTopic: (at) => {
+          get().commitEdit()
+          let pos = at
+          if (!pos) {
+            const b = getCurrentLayout()?.bounds
+            pos = b && Number.isFinite(b.x1) ? { x: Math.round(b.x1 + 260), y: Math.round((b.y0 + b.y1) / 2) } : { x: 600, y: 0 }
+          }
+          const id = uid('root')
+          mutate((sheet) => {
+            sheet.nodes[id] = { id, text: 'Central Topic', parentId: null, children: [] }
+            sheet.floating = [...(sheet.floating ?? []), { id, x: pos!.x, y: pos!.y }]
+          })
+          set({ selectedIds: [id], extraSel: null })
+          get().startEdit(id)
+          set({ focusRequest: { id, n: Date.now() } })
+        },
+        setFloatingPos: (id, x, y) =>
+          mutate((sheet) => {
+            sheet.floating = (sheet.floating ?? []).map((f) => (f.id === id ? { ...f, x: Math.round(x), y: Math.round(y) } : f))
+          }),
+        toggleZen: () => {
+          const zen = !get().zen
+          set({ zen, outlineOpen: false })
+          if (zen) get().showToast('Zen mode — press Esc to bring the tools back')
+        },
+        updateSummary: (id, patch) =>
+          mutate((sheet) => {
+            const s = sheet.summaries.find((x) => x.id === id)
+            if (s) Object.assign(s, patch)
+          }),
+        deleteSummary: (id) => {
+          mutate((sheet) => {
+            sheet.summaries = sheet.summaries.filter((s) => s.id !== id)
+          })
+          set({ extraSel: null })
+        },
+
+        // ---------- clipboard ----------
+        copySelection: () => {
+          const sheet = activeSheet(get().file)
+          const roots = get().selectedIds.filter((id) => sheet.nodes[id] && sheet.nodes[id].parentId)
+          if (!roots.length) return
+          const nodes: NodeItem[] = []
+          roots.forEach((r) => [r, ...descendants(sheet, r)].forEach((id) => nodes.push(structuredClone(sheet.nodes[id]))))
+          clipboard = { nodes, roots }
+          get().showToast(`Copied ${roots.length} topic${roots.length > 1 ? 's' : ''}`)
+        },
+        cutSelection: () => {
+          get().copySelection()
+          get().deleteSelected()
+        },
+        paste: () => {
+          if (!clipboard) return
+          const target = get().selectedIds[0] ?? activeSheet(get().file).rootId
+          const clip = clipboard
+          const newRoots = mutate((sheet) => {
+            if (!sheet.nodes[target]) return [] as string[]
+            const map = new Map<string, string>()
+            clip.nodes.forEach((n) => map.set(n.id, uid()))
+            clip.nodes.forEach((n) => {
+              const id = map.get(n.id)!
+              sheet.nodes[id] = {
+                ...structuredClone(n),
+                id,
+                parentId: clip.roots.includes(n.id) ? target : map.get(n.parentId!)!,
+                children: n.children.map((c) => map.get(c)!),
+              }
+            })
+            const roots = clip.roots.map((r) => map.get(r)!)
+            sheet.nodes[target].children.push(...roots)
+            sheet.nodes[target].collapsed = false
+            return roots
+          })
+          if (newRoots.length) set({ selectedIds: newRoots })
+        },
+
+        // ---------- settings ----------
+        updateSettings: (patch, key) =>
+          mutate((sheet) => {
+            sheet.settings = { ...sheet.settings, ...patch }
+          }, key ? `settings:${key}` : null),
+        applyTheme: (themeId) =>
+          mutate((sheet) => {
+            const t = themeById(themeId)
+            sheet.settings = { ...sheet.settings, themeId, paletteId: t.palette, font: t.font, background: undefined }
+          }),
+
+        // ---------- sheets & files ----------
+        addSheet: () => {
+          const file = get().file
+          const cur = activeSheet(file)
+          const s = blankSheet(`Map ${file.sheets.length + 1}`, cur.settings.structure, cur.settings.themeId)
+          set({ file: { ...file, sheets: [...file.sheets, s], activeSheetId: s.id }, selectedIds: [s.rootId], dirty: true })
+          get().requestFit()
+        },
+        switchSheet: (id) => {
+          const file = get().file
+          if (file.activeSheetId === id) return
+          set({ file: { ...file, activeSheetId: id }, selectedIds: [], extraSel: null, editing: null })
+          get().requestFit()
+        },
+        renameSheet: (id, title) => {
+          const file = get().file
+          set({ file: { ...file, sheets: file.sheets.map((s) => (s.id === id ? { ...s, title } : s)) }, dirty: true })
+        },
+        deleteSheet: (id) => {
+          const file = get().file
+          if (file.sheets.length < 2) return get().showToast('A file needs at least one map')
+          const sheets = file.sheets.filter((s) => s.id !== id)
+          set({
+            file: { ...file, sheets, activeSheetId: file.activeSheetId === id ? sheets[0].id : file.activeSheetId },
+            selectedIds: [],
+            dirty: true,
+          })
+          get().requestFit()
+        },
+        setTitle: (title) => set({ file: { ...get().file, title }, dirty: true }),
+        newFile: () => {
+          const f = blankFile()
+          const sheet = activeSheet(f)
+          sheet.settings = { ...sheet.settings, themeId: activeSheet(get().file).settings.themeId }
+          const t = themeById(sheet.settings.themeId)
+          sheet.settings.paletteId = t.palette
+          sheet.settings.font = t.font
+          set({ file: f, filePath: null, dirty: false, selectedIds: [sheet.rootId], extraSel: null, editing: null })
+          useStore.temporal.getState().clear()
+          get().requestFit()
+        },
+        loadFile: (raw, path) => {
+          const file = normalizeFile(raw)
+          set({ file, filePath: path, dirty: false, selectedIds: [], extraSel: null, editing: null })
+          useStore.temporal.getState().clear()
+          get().requestFit()
+        },
+        markSaved: (path, title) => set({ filePath: path, dirty: false, ...(title ? { file: { ...get().file, title } } : {}) }),
+      }
+    },
+    {
+      partialize: (s) => ({ file: s.file }),
+      equality: (a, b) => a.file === b.file,
+      limit: 200,
+      handleSet: (handleSet) =>
+        ((...args: unknown[]) => {
+          const now = Date.now()
+          if (pendingKey && pendingKey === lastKey && now - lastTime < 900) {
+            lastTime = now
+            return
+          }
+          lastKey = pendingKey
+          lastTime = now
+          ;(handleSet as (...a: unknown[]) => void)(...args)
+        }) as never,
+    },
+  ),
+)
+
+// ---------- persistence: autosave to this device only ----------
+let saveTimer: number | undefined
+useStore.subscribe((s, prev) => {
+  if (s.file !== prev.file || s.filePath !== prev.filePath) {
+    window.clearTimeout(saveTimer)
+    saveTimer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ file: s.file, path: s.filePath }))
+      } catch {
+        /* storage full or unavailable */
+      }
+    }, 400)
+  }
+  if (s.appearance !== prev.appearance || s.inspectorOpen !== prev.inspectorOpen) {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ appearance: s.appearance, inspectorOpen: s.inspectorOpen }))
+  }
+})
+
+/** Write the autosave right now (used before the app restarts to apply an update). */
+export function flushAutosave() {
+  window.clearTimeout(saveTimer)
+  const s = useStore.getState()
+  s.commitEdit()
+  try {
+    const now = useStore.getState()
+    localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ file: now.file, path: now.filePath }))
+  } catch {
+    /* storage full or unavailable */
+  }
+}
+
+export const useSheet = () => useStore((s) => activeSheet(s.file))
+/** After undo/redo, drop selections that point at topics which no longer exist. */
+function sanitizeSelection() {
+  const s = useStore.getState()
+  const sheet = activeSheet(s.file)
+  const ids = s.selectedIds.filter((id) => sheet.nodes[id])
+  const extra =
+    s.extraSel &&
+    ((s.extraSel.kind === 'rel' && sheet.relationships.some((r) => r.id === s.extraSel!.id)) ||
+      (s.extraSel.kind === 'summary' && sheet.summaries.some((x) => x.id === s.extraSel!.id)))
+      ? s.extraSel
+      : null
+  useStore.setState({ selectedIds: ids, extraSel: extra, editing: null, dirty: true })
+}
+export const undo = () => {
+  useStore.getState().commitEdit()
+  useStore.temporal.getState().undo()
+  sanitizeSelection()
+}
+export const redo = () => {
+  useStore.temporal.getState().redo()
+  sanitizeSelection()
+}

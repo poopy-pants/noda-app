@@ -1,0 +1,550 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ReactFlow, Background, BackgroundVariant, ViewportPortal, applyNodeChanges, useReactFlow,
+  type Edge, type Node, type NodeChange, type NodeMouseHandler,
+} from '@xyflow/react'
+import { useStore, activeSheet } from '../store/store'
+import { computeLayout, type Box, type LayoutResult } from '../layout/engine'
+import { setCurrentLayout } from '../layout/current'
+import { descendants, isAncestor } from '../model/defaults'
+import { TopicNode, SummaryNode, NodePreview, type TopicData, type SummaryData } from './TopicNode'
+import { PathEdge, type PathEdgeData } from './PathEdge'
+import { mix } from '../model/themes'
+
+const nodeTypes = { topic: TopicNode, summary: SummaryNode }
+const edgeTypes = { path: PathEdge }
+
+type Drop = { id: string; zone: 'into' | 'before' | 'after' } | null
+
+interface DragState {
+  id: string
+  x: number // preview top-left, flow coordinates
+  y: number
+}
+
+const isTypingTarget = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
+
+/** Curved preview connector from the drop target to where the topic would land. */
+function previewPath(t: Box, px: number, py: number, pw: number, ph: number): string {
+  const cx = px + pw / 2
+  const cy = py + ph / 2
+  if (t.badgeSide === 'down' || t.badgeSide === 'up') {
+    const sy = t.badgeSide === 'down' ? t.y + t.h / 2 : t.y - t.h / 2
+    const ey = t.badgeSide === 'down' ? py : py + ph
+    const my = (sy + ey) / 2
+    return `M${t.x},${sy} C${t.x},${my} ${cx},${my} ${cx},${ey}`
+  }
+  const right = cx >= t.x
+  const sx = right ? t.x + t.w / 2 : t.x - t.w / 2
+  const ex = right ? px : px + pw
+  const mx = (sx + ex) / 2
+  return `M${sx},${t.y} C${mx},${t.y} ${mx},${cy} ${ex},${cy}`
+}
+
+export function MapCanvas() {
+  const sheet = useStore((s) => activeSheet(s.file))
+  const editing = useStore((s) => s.editing)
+  const resizing = useStore((s) => s.resizing)
+  const selectedIds = useStore((s) => s.selectedIds)
+  const extraSel = useStore((s) => s.extraSel)
+  const relMode = useStore((s) => s.relMode)
+  const fitRequest = useStore((s) => s.fitRequest)
+  const focusRequest = useStore((s) => s.focusRequest)
+  const rf = useReactFlow()
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const [drop, setDrop] = useState<Drop>(null)
+  const [drag, setDrag] = useState<DragState | null>(null)
+  const [ghost, setGhost] = useState<Set<string> | null>(null)
+  const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
+  const [spaceHeld, setSpaceHeld] = useState(false)
+  const spaceRef = useRef(false)
+  const suppressPaneClick = useRef(false)
+
+  const layout: LayoutResult = useMemo(
+    () =>
+      computeLayout(sheet, {
+        draft: editing ? { id: editing.id, text: editing.text, kind: editing.kind } : null,
+        resize: resizing,
+      }),
+    [sheet, editing, resizing],
+  )
+  setCurrentLayout(layout)
+  const layoutRef = useRef(layout)
+  layoutRef.current = layout
+
+  const theme = layout.theme
+  const sel = useMemo(() => new Set(selectedIds), [selectedIds])
+
+  const nodes: Node[] = useMemo(() => {
+    const out: Node[] = layout.order.map((id) => {
+      const b = layout.boxes[id]
+      const isEditing = editing?.kind === 'node' && editing.id === id
+      const data: TopicData = {
+        box: b,
+        isRoot: !sheet.nodes[id]?.parentId,
+        isMainRoot: id === sheet.rootId,
+        selected: sel.has(id),
+        single: sel.has(id) && selectedIds.length === 1 && !relMode && !drag,
+        editing: isEditing,
+        draft: isEditing ? editing!.text : '',
+        drop: drop?.id === id ? drop.zone : null,
+        ghost: !!ghost?.has(id),
+        relMode: !!relMode,
+        selectionColor: theme.selection,
+        dark: theme.dark,
+      }
+      return {
+        id,
+        type: 'topic',
+        position: { x: b.x - b.w / 2, y: b.y - b.h / 2 },
+        width: b.w,
+        height: b.h,
+        data,
+        draggable: false,
+        selectable: false,
+        zIndex: sel.has(id) ? 10 : 1,
+      }
+    })
+    for (const b of layout.summaries) {
+      const isEditing = editing?.kind === 'summary' && editing.id === b.id
+      const data: SummaryData = {
+        box: b,
+        selected: extraSel?.kind === 'summary' && extraSel.id === b.id,
+        editing: isEditing,
+        draft: isEditing ? editing!.text : '',
+        selectionColor: theme.selection,
+      }
+      out.push({
+        id: b.id,
+        type: 'summary',
+        position: { x: b.x - b.w / 2, y: b.y - b.h / 2 },
+        width: b.w,
+        height: b.h,
+        data,
+        draggable: false,
+        selectable: false,
+        zIndex: 1,
+      })
+    }
+    return out
+  }, [layout, sel, selectedIds.length, editing, relMode, theme, extraSel, sheet, drop, ghost, drag])
+
+  // React Flow reports measured sizes; keep them so edges/handles stay attached
+  const [rfNodes, setRfNodes] = useState<Node[]>(nodes)
+  useEffect(() => setRfNodes(nodes), [nodes])
+  const onNodesChange = useCallback((changes: NodeChange[]) => {
+    setRfNodes((nds) => applyNodeChanges(changes.filter((c) => c.type === 'dimensions'), nds))
+  }, [])
+
+  const edges: Edge[] = useMemo(
+    () =>
+      layout.edges.map((e) => {
+        const isRel = e.kind === 'relationship'
+        const selected = isRel && extraSel?.kind === 'rel' && extraSel.id === e.relId
+        const data: PathEdgeData = {
+          e,
+          selected,
+          ghost: !!ghost && (ghost.has(e.target) || (isRel && ghost.has(e.source))),
+          editing: isRel && editing?.kind === 'rel' && editing.id === e.relId,
+          selectionColor: theme.selection,
+          labelBg: layout.canvas,
+          labelText: theme.dark ? '#F1F1F3' : '#2A2F3A',
+        }
+        return {
+          id: e.id,
+          source: e.source,
+          target: e.target,
+          type: 'path',
+          data,
+          selectable: isRel,
+          focusable: false,
+          interactionWidth: isRel ? 16 : 0,
+          zIndex: 0,
+        }
+      }),
+    [layout, extraSel, editing, theme, ghost],
+  )
+
+  // ---------- fit & follow ----------
+  useEffect(() => {
+    if (!fitRequest) return
+    const t = window.setTimeout(() => rf.fitView({ padding: 0.18, duration: 350, maxZoom: 1.1 }), 30)
+    return () => window.clearTimeout(t)
+  }, [fitRequest, rf])
+
+  const structure = sheet.settings.structure
+  const firstRun = useRef(true)
+  useEffect(() => {
+    if (firstRun.current) {
+      firstRun.current = false
+      return
+    }
+    const t = window.setTimeout(() => rf.fitView({ padding: 0.18, duration: 400, maxZoom: 1.1 }), 30)
+    return () => window.clearTimeout(t)
+  }, [structure, rf])
+
+  const ensureVisible = useCallback(
+    (id: string) => {
+      const b = layoutRef.current.boxes[id]
+      const el = wrapRef.current
+      if (!b || !el) return
+      const rect = el.getBoundingClientRect()
+      const tl = rf.flowToScreenPosition({ x: b.x - b.w / 2, y: b.y - b.h / 2 })
+      const br = rf.flowToScreenPosition({ x: b.x + b.w / 2, y: b.y + b.h / 2 })
+      const m = 60
+      if (tl.x < rect.left + m || tl.y < rect.top + m || br.x > rect.right - m || br.y > rect.bottom - m) {
+        rf.setCenter(b.x, b.y, { zoom: rf.getZoom(), duration: 220 })
+      }
+    },
+    [rf],
+  )
+  useEffect(() => {
+    if (focusRequest) ensureVisible(focusRequest.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest])
+  useEffect(() => {
+    if (selectedIds.length === 1) ensureVisible(selectedIds[0])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedIds])
+
+  // ---------- Space = hand tool ----------
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || isTypingTarget(e.target) || useStore.getState().pitchOpen) return
+      e.preventDefault()
+      if (!spaceRef.current) {
+        spaceRef.current = true
+        setSpaceHeld(true)
+      }
+    }
+    const up = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return
+      spaceRef.current = false
+      setSpaceHeld(false)
+    }
+    const blur = () => {
+      spaceRef.current = false
+      setSpaceHeld(false)
+    }
+    window.addEventListener('keydown', down)
+    window.addEventListener('keyup', up)
+    window.addEventListener('blur', blur)
+    return () => {
+      window.removeEventListener('keydown', down)
+      window.removeEventListener('keyup', up)
+      window.removeEventListener('blur', blur)
+    }
+  }, [])
+
+  // ---------- hit testing for drops ----------
+  const hitTest = useCallback(
+    (clientX: number, clientY: number, exclude: Set<string>): Drop => {
+      const l = layoutRef.current
+      const p = rf.screenToFlowPosition({ x: clientX, y: clientY })
+      const sh = activeSheet(useStore.getState().file)
+      for (const id of l.order) {
+        if (exclude.has(id)) continue
+        const b = l.boxes[id]
+        const pad = 10
+        if (p.x < b.x - b.w / 2 - pad || p.x > b.x + b.w / 2 + pad || p.y < b.y - b.h / 2 - pad || p.y > b.y + b.h / 2 + pad) continue
+        const parentId = sh.nodes[id]?.parentId
+        if (!parentId) return { id, zone: 'into' }
+        const parentDir = l.boxes[parentId]?.badgeSide
+        const vertical = !(parentDir === 'down' || parentDir === 'up') || l.boxes[parentId] === undefined
+        const t = vertical ? (p.y - (b.y - b.h / 2)) / b.h : (p.x - (b.x - b.w / 2)) / b.w
+        if (t < 0.22) return { id, zone: 'before' }
+        if (t > 0.78) return { id, zone: 'after' }
+        return { id, zone: 'into' }
+      }
+      return null
+    },
+    [rf],
+  )
+
+  // ---------- pointer: drag topics, marquee on empty canvas ----------
+  const onPointerDown = useCallback(
+    (e: React.PointerEvent) => {
+      if (e.button !== 0 || spaceRef.current) return
+      const t = e.target as HTMLElement
+      if (t.closest('.nodrag') || t.closest('textarea, input, button')) return
+      const st = useStore.getState()
+      const nodeEl = t.closest('.react-flow__node') as HTMLElement | null
+
+      if (nodeEl) {
+        if (!nodeEl.classList.contains('react-flow__node-topic')) return
+        const id = nodeEl.dataset.id!
+        const sh = activeSheet(st.file)
+        const b = layoutRef.current.boxes[id]
+        if (!b || id === sh.rootId || st.relMode || st.editing?.id === id) return
+        const start = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY })
+        const offX = start.x - (b.x - b.w / 2)
+        const offY = start.y - (b.y - b.h / 2)
+        const sub = new Set([id, ...descendants(sh, id)])
+        let active = false
+        let currentDrop: Drop = null
+        let last = { x: b.x - b.w / 2, y: b.y - b.h / 2 }
+        const move = (ev: PointerEvent) => {
+          if (!active) {
+            if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 5) return
+            active = true
+            st.commitEdit()
+            if (!useStore.getState().selectedIds.includes(id)) useStore.getState().select([id])
+            setGhost(sub)
+          }
+          const p = rf.screenToFlowPosition({ x: ev.clientX, y: ev.clientY })
+          last = { x: p.x - offX, y: p.y - offY }
+          setDrag({ id, ...last })
+          currentDrop = hitTest(ev.clientX, ev.clientY, sub)
+          setDrop((cur) => (cur?.id === currentDrop?.id && cur?.zone === currentDrop?.zone ? cur : currentDrop))
+        }
+        const up = () => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          if (!active) return
+          suppressPaneClick.current = true
+          window.setTimeout(() => (suppressPaneClick.current = false), 50)
+          setDrag(null)
+          setGhost(null)
+          setDrop(null)
+          const s2 = useStore.getState()
+          const sh2 = activeSheet(s2.file)
+          const node = sh2.nodes[id]
+          if (currentDrop && currentDrop.id !== id && !isAncestor(sh2, id, currentDrop.id)) {
+            if (currentDrop.zone === 'into') s2.moveNode(id, currentDrop.id)
+            else {
+              const target = sh2.nodes[currentDrop.id]
+              if (target?.parentId) {
+                const siblings = sh2.nodes[target.parentId].children.filter((c) => c !== id)
+                const idx = siblings.indexOf(target.id) + (currentDrop.zone === 'after' ? 1 : 0)
+                s2.moveNode(id, target.parentId, idx)
+              }
+            }
+          } else if (node && !node.parentId) {
+            // extra central topics can be placed freely
+            s2.setFloatingPos(id, last.x + b.w / 2, last.y + b.h / 2)
+          }
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+        return
+      }
+
+      if (!t.closest('.react-flow__pane')) return
+      const rect = wrapRef.current!.getBoundingClientRect()
+      const additive = e.shiftKey || e.metaKey || e.ctrlKey
+      const x0 = e.clientX - rect.left
+      const y0 = e.clientY - rect.top
+      let active = false
+      const move = (ev: PointerEvent) => {
+        const x1 = ev.clientX - rect.left
+        const y1 = ev.clientY - rect.top
+        if (!active && Math.hypot(x1 - x0, y1 - y0) < 4) return
+        active = true
+        setMarquee({ x0, y0, x1, y1 })
+      }
+      const up = (ev: PointerEvent) => {
+        window.removeEventListener('pointermove', move)
+        window.removeEventListener('pointerup', up)
+        setMarquee(null)
+        if (!active) return
+        suppressPaneClick.current = true
+        window.setTimeout(() => (suppressPaneClick.current = false), 50)
+        const a = rf.screenToFlowPosition({ x: Math.min(e.clientX, ev.clientX), y: Math.min(e.clientY, ev.clientY) })
+        const z = rf.screenToFlowPosition({ x: Math.max(e.clientX, ev.clientX), y: Math.max(e.clientY, ev.clientY) })
+        const l = layoutRef.current
+        const hits = l.order.filter((id) => {
+          const b = l.boxes[id]
+          return b.x + b.w / 2 >= a.x && b.x - b.w / 2 <= z.x && b.y + b.h / 2 >= a.y && b.y - b.h / 2 <= z.y
+        })
+        const s2 = useStore.getState()
+        s2.commitEdit()
+        const next = additive ? [...new Set([...s2.selectedIds, ...hits])] : hits
+        if (next.length) s2.select(next)
+        else s2.clearSelection()
+      }
+      window.addEventListener('pointermove', move)
+      window.addEventListener('pointerup', up)
+    },
+    [rf, hitTest],
+  )
+
+  // ---------- clicks ----------
+  const onNodeClick: NodeMouseHandler = useCallback((e, node) => {
+    const st = useStore.getState()
+    if (node.type === 'summary') {
+      st.commitEdit()
+      st.selectExtra({ kind: 'summary', id: node.id })
+      return
+    }
+    if (st.relMode) {
+      st.finishRelationship(node.id)
+      return
+    }
+    if (st.editing && st.editing.id === node.id) return
+    st.commitEdit()
+    st.select([node.id], e.shiftKey || e.metaKey || e.ctrlKey)
+  }, [])
+
+  const onNodeDoubleClick: NodeMouseHandler = useCallback((_e, node) => {
+    const st = useStore.getState()
+    if (node.type === 'summary') {
+      st.selectExtra({ kind: 'summary', id: node.id })
+      st.startEdit(node.id, 'summary')
+      return
+    }
+    st.select([node.id])
+    st.startEdit(node.id, 'node')
+  }, [])
+
+  const onPaneClick = useCallback(() => {
+    if (suppressPaneClick.current) return
+    const st = useStore.getState()
+    st.commitEdit()
+    st.clearSelection()
+  }, [])
+
+  // double-click empty canvas: new central topic right there
+  const onDoubleClick = useCallback(
+    (e: React.MouseEvent) => {
+      const t = e.target as HTMLElement
+      if (!t.classList.contains('react-flow__pane')) return
+      const p = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY })
+      useStore.getState().addCentralTopic({ x: Math.round(p.x), y: Math.round(p.y) })
+    },
+    [rf],
+  )
+
+  // right-click empty canvas: same, a new central topic where you clicked
+  const onPaneContextMenu = useCallback(
+    (e: React.MouseEvent | MouseEvent) => {
+      e.preventDefault()
+      const st = useStore.getState()
+      if (st.relMode) return
+      st.commitEdit()
+      const p = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY })
+      st.addCentralTopic({ x: Math.round(p.x), y: Math.round(p.y) })
+    },
+    [rf],
+  )
+
+  const onEdgeClick = useCallback((e: React.MouseEvent, edge: Edge) => {
+    const d = edge.data as PathEdgeData
+    if (d.e.kind !== 'relationship') return
+    e.stopPropagation()
+    useStore.getState().commitEdit()
+    useStore.getState().selectExtra({ kind: 'rel', id: d.e.relId! })
+  }, [])
+  const onEdgeDoubleClick = useCallback((e: React.MouseEvent, edge: Edge) => {
+    const d = edge.data as PathEdgeData
+    if (d.e.kind !== 'relationship') return
+    e.stopPropagation()
+    useStore.getState().selectExtra({ kind: 'rel', id: d.e.relId! })
+    useStore.getState().startEdit(d.e.relId!, 'rel')
+  }, [])
+
+  // ---------- drag preview ----------
+  const dragBox = drag ? layout.boxes[drag.id] : null
+  let preview: React.ReactNode = null
+  if (drag && dragBox) {
+    let connector = ''
+    let color = theme.selection
+    if (drop) {
+      const target = drop.zone === 'into' ? layout.boxes[drop.id] : layout.boxes[sheet.nodes[drop.id]?.parentId ?? '']
+      if (target) {
+        connector = previewPath(target, drag.x, drag.y, dragBox.w, dragBox.h)
+        color = drop.zone === 'into' ? target.branchColor : dragBox.branchColor
+        if (target.depth === 0 && drop.zone === 'into') color = dragBox.branchColor
+      }
+    }
+    preview = (
+      <ViewportPortal>
+        {connector && (
+          <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width={1} height={1} style={{ zIndex: 999 }}>
+            <path d={connector} fill="none" stroke={color} strokeWidth={2} strokeDasharray="6 4" strokeLinecap="round" />
+          </svg>
+        )}
+        <div
+          className="pointer-events-none absolute left-0 top-0"
+          style={{ transform: `translate(${drag.x}px, ${drag.y}px)`, width: dragBox.w, height: dragBox.h, zIndex: 1000 }}
+        >
+          <NodePreview box={dragBox} hiddenCount={ghost ? ghost.size - 1 : 0} />
+        </div>
+      </ViewportPortal>
+    )
+  }
+
+  const s = sheet.settings
+  const canvas = layout.canvas
+  return (
+    <div
+      ref={wrapRef}
+      className={`absolute inset-0 ${spaceHeld ? 'space-pan' : ''} ${drag ? 'dragging-topic' : ''}`}
+      style={{ background: canvas }}
+      data-testid="map-canvas"
+      onPointerDown={onPointerDown}
+      onDoubleClick={onDoubleClick}
+    >
+      <ReactFlow
+        nodes={rfNodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
+        onNodesChange={onNodesChange}
+        onNodeClick={onNodeClick}
+        onNodeDoubleClick={onNodeDoubleClick}
+        onPaneClick={onPaneClick}
+        onPaneContextMenu={onPaneContextMenu}
+        onEdgeClick={onEdgeClick}
+        onEdgeDoubleClick={onEdgeDoubleClick}
+        nodesDraggable={false}
+        nodesConnectable={false}
+        elementsSelectable={false}
+        selectNodesOnDrag={false}
+        panOnDrag={[1]}
+        panActivationKeyCode="Space"
+        panOnScroll
+        zoomOnScroll={false}
+        zoomOnPinch
+        zoomOnDoubleClick={false}
+        zoomActivationKeyCode={['Meta', 'Control']}
+        deleteKeyCode={null}
+        selectionKeyCode={null}
+        multiSelectionKeyCode={null}
+        disableKeyboardA11y
+        minZoom={0.1}
+        maxZoom={3}
+        fitView
+        fitViewOptions={{ padding: 0.18, maxZoom: 1.1 }}
+        proOptions={{ hideAttribution: true }}
+        colorMode={theme.dark ? 'dark' : 'light'}
+        style={{ background: canvas }}
+      >
+        {s.dotGrid && (
+          <Background
+            variant={theme.grid === 'lines' ? BackgroundVariant.Lines : BackgroundVariant.Dots}
+            gap={theme.grid === 'lines' ? 28 : 22}
+            size={theme.grid === 'lines' ? 1 : 1.6}
+            color={s.background ? mix(theme.dark ? '#FFFFFF' : '#000000', s.background, 0.12) : theme.gridColor}
+            bgColor={canvas}
+          />
+        )}
+        {preview}
+      </ReactFlow>
+      {marquee && (
+        <div
+          className="pointer-events-none absolute z-30 rounded-[3px]"
+          style={{
+            left: Math.min(marquee.x0, marquee.x1),
+            top: Math.min(marquee.y0, marquee.y1),
+            width: Math.abs(marquee.x1 - marquee.x0),
+            height: Math.abs(marquee.y1 - marquee.y0),
+            border: `1px solid ${theme.selection}`,
+            background: `${theme.selection}1f`,
+          }}
+          data-testid="marquee"
+        />
+      )}
+    </div>
+  )
+}
