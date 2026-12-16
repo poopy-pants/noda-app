@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Noda",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "identifier": "com.noda.app",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -44,7 +44,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IHJzaWduIGVuY3J5cHRlZCBzZWNyZXQga2V5ClJXUlRZMEl5cmhvbkdjL3IrVG9MNUZCRXpVb3NOLzFzVXNmTFNUWlpBWkR6RFJJN0ZYWUFBQkFBQUFBQUFBQUFBQUlBQUFBQUc3ZUhBNVRUOXoyWkN3N3RrdzlDeGRRWnFiaGRldmFzTEVJcWZvNGdGTmRHVW5zTDNNTXBPR3RTeFBuM3g3eHFDRGU3S25telNYQlpXclNnbzJUNGl0MC9uYlNkQWRYdzFJVE9FM0pLV2FoVXJsUm5vMHpmS3gyV28xdjRpdHlGdWFiUDE5OVN0Y0E9Cg==",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU4MURDNDg0QjE1OTcxNkQKUldSdGNWbXhoTVFkV0orUmdsTWR0aGI1QUIzWVprS0V4ZCt6K1l0dDhEWHQyMHIxTUNvZnhlZFoK",
       "endpoints": [
         "https://github.com/poopy-pants/noda-app/releases/latest/download/latest.json"
       ]
