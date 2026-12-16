@@ -14,14 +14,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: 'macos-latest' # Apple Silicon (M1/M2/M3/M4)
-            args: '--target aarch64-apple-darwin'
-          - platform: 'macos-latest' # Intel Mac
-            args: '--target x86_64-apple-darwin'
+          - platform: 'macos-latest' # Universal macOS (Apple Silicon + Intel)
+            args: '--target universal-apple-darwin'
           - platform: 'ubuntu-22.04' # Linux
             args: ''
           - platform: 'windows-latest' # Windows
             args: ''
+
 
     runs-on: ${{ matrix.platform }}
 

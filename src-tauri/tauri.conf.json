@@ -39,15 +39,6 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ],
-    "createUpdaterArtifacts": true
-  },
-  "plugins": {
-    "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU4MURDNDg0QjE1OTcxNkQKUldSdGNWbXhoTVFkV0orUmdsTWR0aGI1QUIzWVprS0V4ZCt6K1l0dDhEWHQyMHIxTUNvZnhlZFoK",
-      "endpoints": [
-        "https://github.com/poopy-pants/noda-app/releases/latest/download/latest.json"
-      ]
-    }
+    ]
   }
 }
