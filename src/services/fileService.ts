@@ -79,7 +79,7 @@ export async function saveTextFile(text: string, opts: SaveOptions): Promise<str
     await writeTextFile(path, text)
     return path
   }
-  const mime = opts.ext === 'json' ? 'application/json' : opts.ext === 'svg' ? 'image/svg+xml' : 'text/markdown'
+  const mime = opts.ext === 'json' || opts.ext === 'noda' ? 'application/json' : opts.ext === 'svg' ? 'image/svg+xml' : 'text/markdown'
   downloadBlob(new Blob([text], { type: `${mime};charset=utf-8` }), withExt(opts.defaultName, opts.ext))
   return 'download'
 }

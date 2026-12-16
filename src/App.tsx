@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { useStore } from './store/store'
+import { watchOpenedFiles } from './services/fileActions'
 import { MapCanvas } from './canvas/MapCanvas'
 import { TopBar, macDesktop } from './ui/TopBar'
 import { BottomBar } from './ui/BottomBar'
@@ -29,6 +30,9 @@ function Shell() {
   const dirty = useStore((s) => s.dirty)
   const title = useStore((s) => s.file.title)
 
+  useEffect(() => {
+    void watchOpenedFiles()
+  }, [])
   useEffect(() => {
     document.documentElement.dataset.appearance = appearance
   }, [appearance])

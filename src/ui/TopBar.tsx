@@ -94,7 +94,7 @@ export function TopBar() {
             { label: 'PNG image', hint: '.png', onClick: () => exportMap('png') },
             { label: 'SVG vector', hint: '.svg', onClick: () => exportMap('svg') },
             { label: 'Markdown outline', hint: '.md', onClick: () => exportMap('md') },
-            { label: 'Save as JSON…', hint: `⇧${mod}S`, onClick: () => saveMap(true) },
+            { label: 'Save as…', hint: `⇧${mod}S`, onClick: () => saveMap(true) },
           ]}
         />
         <Divider />

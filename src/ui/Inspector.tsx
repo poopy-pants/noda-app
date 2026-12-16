@@ -271,6 +271,11 @@ function StyleTab() {
 }
 
 // ---------------- Pitch tab ----------------
+const PITCH_LOOKS = [
+  { id: 'noir', label: 'Noir', hint: 'Black stage, white type, like a keynote', bg: '#000', ink: '#fff' },
+  { id: 'paper', label: 'Paper', hint: 'Warm paper, serif headings, a touch of branch colour', bg: '#F4EFE6', ink: '#1E1B17' },
+  { id: 'colour', label: 'Colour', hint: "Each topic fills the stage with its branch's colour", bg: '', ink: '#fff' },
+] as const
 function PitchTab() {
   const sheet = useStore((s) => activeSheet(s.file))
   const p = sheet.settings.pitch
@@ -282,17 +287,27 @@ function PitchTab() {
     <>
       <div className="border-b border-ui-border px-4 py-3.5">
         <div className="mb-2.5 text-[13px] font-semibold">Display in Pitch Mode</div>
-        <div
-          className="flex aspect-video flex-col justify-center rounded-lg p-4"
-          style={{ background: sheet.settings.background ?? theme.canvas, color: theme.dark ? '#fff' : '#1F2430', border: '1px solid var(--ui-border)' }}
-        >
-          <div className="truncate text-[14px] font-bold">{root.text}</div>
-          {first && <div className="mt-1.5 truncate text-[9px] font-semibold opacity-70">{first.text}</div>}
-          <div className="mt-2 flex gap-1">
-            {root.children.slice(0, 4).map((c, i) => (
-              <span key={c} className="h-1 flex-1 rounded-full" style={{ background: PALETTES.find((x) => x.id === sheet.settings.paletteId)?.colors[i] ?? '#888' }} />
-            ))}
-          </div>
+        <div className="grid grid-cols-3 gap-2">
+          {PITCH_LOOKS.map((l) => {
+            const on = (p.theme ?? 'noir') === l.id
+            return (
+              <button key={l.id} title={l.hint} onClick={() => set({ theme: l.id })} className="flex flex-col items-center gap-1">
+                <div
+                  className={`flex aspect-video w-full flex-col justify-center overflow-hidden rounded-md px-1.5 text-left ${on ? 'ring-2 ring-accent ring-offset-1 ring-offset-ui-panel' : 'ring-1 ring-ui-border'}`}
+                  style={{ background: l.id === 'colour' ? (PALETTES.find((x) => x.id === sheet.settings.paletteId)?.colors[0] ?? theme.accent) : l.bg, color: l.id === 'colour' ? '#fff' : l.ink }}
+                >
+                  {l.id === 'paper' && <div className="mb-auto h-[2px] w-full" style={{ background: theme.accent }} />}
+                  <div className="truncate text-[8px] font-bold" style={{ fontFamily: l.id === 'paper' ? FONTS.serif.css : undefined }}>{first?.text ?? root.text}</div>
+                  <div className="mt-0.5 flex items-center gap-0.5 text-[5px] opacity-80">
+                    <span className="h-1 w-1 rounded-full" style={{ background: l.id === 'colour' ? '#fff' : theme.accent }} />
+                    <span className="truncate">{first?.children[0] ? sheet.nodes[first.children[0]].text : 'Subtopic'}</span>
+                  </div>
+                  {l.id === 'paper' && <div className="mt-auto" />}
+                </div>
+                <span className={`text-[11.5px] ${on ? 'font-semibold text-ui-text' : 'text-ui-muted'}`}>{l.label}</span>
+              </button>
+            )
+          })}
         </div>
         <button
           className="mt-3 flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-accent text-[13px] font-semibold text-white hover:bg-accent-strong"
@@ -317,7 +332,7 @@ function PitchTab() {
           <Select
             className="mt-1 w-full"
             value={p.delivery}
-            options={[{ value: 'one', label: 'One by one – drill in' }, { value: 'all', label: 'All at once' }]}
+            options={[{ value: 'one', label: 'One by one – drill into each topic' }, { value: 'all', label: 'A topic and all its subtopics' }]}
             onChange={(v) => set({ delivery: v })}
           />
         </div>

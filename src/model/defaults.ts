@@ -19,7 +19,7 @@ export function defaultSettings(structure: StructureId = 'mindmap', themeId = 'm
     balanced: true,
     compact: false,
     relFollowTopic: false,
-    pitch: { aspect: 'auto', topicSlides: 'auto', delivery: 'one', align: 'left' },
+    pitch: { aspect: 'auto', topicSlides: 'auto', delivery: 'one', align: 'left', theme: 'noir' },
   }
 }
 

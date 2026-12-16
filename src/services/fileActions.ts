@@ -5,6 +5,10 @@ import { getCurrentLayout } from '../layout/current'
 import { computeLayout } from '../layout/engine'
 
 const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'Mind Map'
+/** Noda's own map file: JSON inside, with its own extension so it isn't mistaken for any other JSON.
+ *  Older maps saved as .json still open. */
+export const MAP_EXT = 'noda'
+const stripMapExt = (name: string) => name.replace(/\.(noda|json)$/i, '')
 
 export async function saveMap(saveAs = false) {
   const st = useStore.getState()
@@ -13,16 +17,16 @@ export async function saveMap(saveAs = false) {
   try {
     const path = await saveTextFile(JSON.stringify(file, null, 2), {
       defaultName: safeName(file.title),
-      ext: 'json',
-      filterName: 'Noda JSON',
+      ext: MAP_EXT,
+      filterName: 'Noda map',
       path: saveAs ? null : st.filePath,
     })
     if (!path) return
     if (path === 'download') {
       st.markSaved(null)
-      st.showToast('Map downloaded as JSON')
+      st.showToast('Map downloaded')
     } else {
-      const title = baseName(path).replace(/\.json$/i, '')
+      const title = stripMapExt(baseName(path))
       st.markSaved(path, title)
       st.showToast('Saved')
     }
@@ -34,14 +38,45 @@ export async function saveMap(saveAs = false) {
 export async function openMap() {
   const st = useStore.getState()
   try {
-    const opened = await openTextFile(['json'], 'Noda JSON')
+    const opened = await openTextFile([MAP_EXT, 'json'], 'Noda map')
     if (!opened) return
     const raw = JSON.parse(opened.text)
-    st.loadFile({ ...raw, title: raw.title ?? opened.name.replace(/\.json$/i, '') }, opened.path)
+    st.loadFile({ ...raw, title: raw.title ?? stripMapExt(opened.name) }, opened.path)
     st.showToast(`Opened ${opened.name}`)
   } catch (e) {
     st.showToast(`Couldn’t open that file: ${(e as Error).message}`)
   }
+}
+
+/** Opens a map Noda was handed by the system (a double-clicked .noda file). */
+export async function openMapAt(path: string) {
+  const st = useStore.getState()
+  if (st.dirty && st.filePath !== path) {
+    const { ask } = await import('@tauri-apps/plugin-dialog')
+    const ok = await ask(`Open ${baseName(path)}? Unsaved changes in this map will be lost.`, { title: 'Open map', kind: 'warning' })
+    if (!ok) return
+  }
+  try {
+    const { readTextFile } = await import('@tauri-apps/plugin-fs')
+    const raw = JSON.parse(await readTextFile(path))
+    st.loadFile({ ...raw, title: raw.title ?? stripMapExt(baseName(path)) }, path)
+    st.showToast(`Opened ${baseName(path)}`)
+  } catch (e) {
+    st.showToast(`Couldn’t open that file: ${(e as Error).message}`)
+  }
+}
+
+/** Listens for maps double-clicked in Finder/Explorer, including the one that launched Noda. */
+export async function watchOpenedFiles() {
+  if (!isTauri()) return
+  const { invoke } = await import('@tauri-apps/api/core')
+  const { listen } = await import('@tauri-apps/api/event')
+  const drain = async () => {
+    const paths = await invoke<string[]>('take_opened_files').catch(() => [])
+    if (paths.length) await openMapAt(paths[paths.length - 1])
+  }
+  await listen('open-map', () => void drain())
+  await drain()
 }
 
 export async function exportMap(kind: 'png' | 'svg' | 'md') {

@@ -61,6 +61,8 @@ export interface PitchSettings {
   topicSlides: 'auto' | 'main' | 'all'
   delivery: 'all' | 'one'
   align: 'left' | 'center' | 'right'
+  /** Look of the slides: black like a keynote, warm paper, or the branch's own colour. */
+  theme?: 'noir' | 'paper' | 'colour'
 }
 
 export interface MapSettings {

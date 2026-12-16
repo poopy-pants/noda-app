@@ -64,7 +64,7 @@ and reopens with your map exactly where you left it. You can also check any time
 2. Press **Tab** to add a sub-idea, type, then press **Enter** to add another next to it.
 3. Drag topics around to reorganise them.
 4. Use the panel on the right to change the layout, colours and style.
-5. Press **Cmd/Ctrl+S** to save your map.
+5. Press **Cmd/Ctrl+S** to save your map as a `.noda` file.
 
 ## Keyboard shortcuts
 
@@ -132,7 +132,7 @@ App icons are generated from `src-tauri/icons/source/noda-icon-mac.png` with `np
 `src-tauri/icons/source/noda-artwork.jpeg`. The in-app icons (`public/favicon.png`, `public/noda-icon.png`) and the
 README image (`docs/noda-icon.png`) are made from the same artwork.
 
-On the desktop, Open/Save/Export use native file dialogs and write `.json`, `.md`, `.png` and `.svg` files directly
+On the desktop, Open/Save/Export use native file dialogs and save maps as `.noda` files (JSON inside; older `.json` maps still open) and export `.md`, `.png` and `.svg` files directly
 (permissions are in `src-tauri/capabilities/default.json`).
 
 ### Structure of the code
