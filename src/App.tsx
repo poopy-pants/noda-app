@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { useStore } from './store/store'
-import { watchOpenedFiles } from './services/fileActions'
+import { watchMenu, watchOpenedFiles } from './services/fileActions'
 import { MapCanvas } from './canvas/MapCanvas'
 import { TopBar, macDesktop } from './ui/TopBar'
 import { BottomBar } from './ui/BottomBar'
@@ -11,6 +11,8 @@ import { PitchMode } from './ui/PitchMode'
 import { useKeyboard } from './ui/useKeyboard'
 import { UpdatePrompt } from './ui/UpdatePrompt'
 import { SettingsWindow } from './ui/Settings'
+import { NewMapWindow, SavePrompt } from './ui/NewMap'
+import { ContextMenu } from './canvas/ContextMenu'
 
 function Toast() {
   const toast = useStore((s) => s.toast)
@@ -33,6 +35,7 @@ function Shell() {
 
   useEffect(() => {
     void watchOpenedFiles()
+    void watchMenu()
   }, [])
   useEffect(() => {
     document.documentElement.dataset.appearance = appearance
@@ -69,6 +72,9 @@ function Shell() {
       {pitchOpen && <PitchMode />}
       <UpdatePrompt />
       <SettingsWindow />
+      <NewMapWindow />
+      <SavePrompt />
+      <ContextMenu />
     </div>
   )
 }

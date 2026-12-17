@@ -1,4 +1,5 @@
 import { useStore, activeSheet } from '../store/store'
+import type { StructureId } from '../model/types'
 import { openTextFile, saveTextFile, saveBinaryFile, baseName, isTauri } from './fileService'
 import { layoutToSvg, sheetToMarkdown, svgToPng } from './exporters'
 import { getCurrentLayout } from '../layout/current'
@@ -10,7 +11,7 @@ const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'Mind
 export const MAP_EXT = 'noda'
 const stripMapExt = (name: string) => name.replace(/\.(noda|json)$/i, '')
 
-export async function saveMap(saveAs = false) {
+export async function saveMap(saveAs = false): Promise<boolean> {
   const st = useStore.getState()
   st.commitEdit()
   const file = useStore.getState().file
@@ -21,7 +22,7 @@ export async function saveMap(saveAs = false) {
       filterName: 'Noda map',
       path: saveAs ? null : st.filePath,
     })
-    if (!path) return
+    if (!path) return false
     if (path === 'download') {
       st.markSaved(null)
       st.showToast('Map downloaded')
@@ -30,13 +31,32 @@ export async function saveMap(saveAs = false) {
       st.markSaved(path, title)
       st.showToast('Saved')
     }
+    return true
   } catch (e) {
     st.showToast(`Couldn’t save: ${(e as Error).message}`)
+    return false
   }
+}
+
+/**
+ * Before the open map is replaced: if it has unsaved changes, ask Save / Don't save / Cancel.
+ * Resolves true when it's fine to go ahead.
+ */
+export async function confirmLeave(action: string): Promise<boolean> {
+  const st = useStore.getState()
+  if (!st.dirty) return true
+  const choice = await new Promise<'save' | 'discard' | 'cancel'>((resolve) =>
+    useStore.setState({ savePrompt: { title: st.file.title, action, resolve } }),
+  )
+  useStore.setState({ savePrompt: null })
+  if (choice === 'cancel') return false
+  if (choice === 'discard') return true
+  return saveMap()
 }
 
 export async function openMap() {
   const st = useStore.getState()
+  if (!(await confirmLeave('opening another map'))) return
   try {
     const opened = await openTextFile([MAP_EXT, 'json'], 'Noda map')
     if (!opened) return
@@ -49,20 +69,20 @@ export async function openMap() {
 }
 
 /** Opens a map Noda was handed by the system (a double-clicked .noda file). */
-export async function openMapAt(path: string) {
+export async function openMapAt(path: string, fromRecent = false) {
   const st = useStore.getState()
-  if (st.dirty && st.filePath !== path) {
-    const { ask } = await import('@tauri-apps/plugin-dialog')
-    const ok = await ask(`Open ${baseName(path)}? Unsaved changes in this map will be lost.`, { title: 'Open map', kind: 'warning' })
-    if (!ok) return
-  }
+  if (st.filePath === path && !st.dirty) return
+  if (!(await confirmLeave('opening another map'))) return
   try {
     const { readTextFile } = await import('@tauri-apps/plugin-fs')
     const raw = JSON.parse(await readTextFile(path))
     st.loadFile({ ...raw, title: raw.title ?? stripMapExt(baseName(path)) }, path)
     st.showToast(`Opened ${baseName(path)}`)
   } catch (e) {
-    st.showToast(`Couldn’t open that file: ${(e as Error).message}`)
+    if (fromRecent) {
+      st.forgetRecent(path)
+      st.showToast(`${baseName(path)} isn’t there any more, so it’s been taken off Recent`)
+    } else st.showToast(`Couldn’t open that file: ${(e as Error).message}`)
   }
 }
 
@@ -105,16 +125,33 @@ export async function exportMap(kind: 'png' | 'svg' | 'md') {
   }
 }
 
-export async function newMap() {
-  const st = useStore.getState()
-  if (st.dirty) {
-    const msg = 'Start a new map? Unsaved changes in this one will be lost.'
-    let ok: boolean
-    if (isTauri()) {
-      const { ask } = await import('@tauri-apps/plugin-dialog')
-      ok = await ask(msg, { title: 'New map', kind: 'warning' })
-    } else ok = window.confirm(msg)
-    if (!ok) return
-  }
-  st.newFile()
+/** Opens the New Map window (layouts to start from, and recent maps). */
+export function newMap() {
+  useStore.getState().setUI({ newMapOpen: true, settingsOpen: false })
+}
+
+/** Starts a fresh map in the chosen layout, asking about unsaved changes first. */
+export async function createMap(structure?: StructureId) {
+  useStore.getState().setUI({ newMapOpen: false })
+  if (!(await confirmLeave('starting a new map'))) return
+  useStore.getState().newFile(structure)
+}
+
+/** The Mac menu bar's File and Noda menus send their choices here. */
+export async function watchMenu() {
+  if (!isTauri()) return
+  const { listen } = await import('@tauri-apps/api/event')
+  await listen<string>('menu', (e) => {
+    const st = useStore.getState()
+    switch (e.payload) {
+      case 'new': return newMap()
+      case 'open': return void openMap()
+      case 'save': return void saveMap()
+      case 'save-as': return void saveMap(true)
+      case 'export-png': return void exportMap('png')
+      case 'export-svg': return void exportMap('svg')
+      case 'export-md': return void exportMap('md')
+      case 'settings': return st.setUI({ settingsOpen: true })
+    }
+  })
 }

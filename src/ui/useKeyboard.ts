@@ -29,7 +29,7 @@ export function useKeyboard() {
         st.setUI({ settingsOpen: !st.settingsOpen })
         return
       }
-      if (st.settingsOpen) return
+      if (st.settingsOpen || st.newMapOpen || st.savePrompt) return
       if (mod && lower === 'o') {
         e.preventDefault()
         openMap()
@@ -79,7 +79,7 @@ export function useKeyboard() {
         } else if (key === 'Enter' && e.shiftKey) {
           e.preventDefault()
           st.addCentralTopic()
-        } else if (lower === 'n' && e.shiftKey) {
+        } else if (lower === 'n') {
           e.preventDefault()
           newMap()
         }

@@ -73,7 +73,10 @@ and reopens with your map exactly where you left it. You can also check any time
 | Tab | Add subtopic and start typing |
 | Enter | Add sibling (or finish typing) · Shift+Enter adds above |
 | F2 / Space / double-click | Edit topic text (or just start typing) |
-| Right-click / double-click empty canvas, ⇧⌘Enter | New central topic |
+| Double-click empty canvas, ⇧⌘Enter | New central topic |
+| Right-click | Menu for the canvas or a topic (can be set to add a central topic instead, in Settings) |
+| Cmd/Ctrl+N | New map |
+| Cmd/Ctrl+, | Settings |
 | Delete / Backspace | Delete topic and its branch (the central topic is protected) |
 | Arrow keys | Move between topics · Alt+↑/↓ reorders siblings |
 | Cmd/Ctrl+Z, Cmd/Ctrl+Shift+Z | Undo / redo |

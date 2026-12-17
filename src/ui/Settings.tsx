@@ -75,6 +75,9 @@ function Editor({ p, set }: { p: Prefs; set: (x: Partial<Prefs>) => void }) {
         <Item label="New maps use your last structure & theme" hint="Off: new maps start as a plain mind map in the current theme.">
           <Toggle checked={p.newMapUsesLast} onChange={(v) => set({ newMapUsesLast: v })} />
         </Item>
+        <Item label="Right-click on empty canvas">
+          <Select value={p.rightClick} className="w-44" options={[{ value: 'menu', label: 'Show a menu' }, { value: 'topic', label: 'Add a central topic' }]} onChange={(v) => set({ rightClick: v })} />
+        </Item>
         <Item label="Check spelling while typing">
           <Toggle checked={p.spellcheck} onChange={(v) => set({ spellcheck: v })} />
         </Item>
@@ -137,7 +140,7 @@ function Pitch({ p, set }: { p: Prefs; set: (x: Partial<Prefs>) => void }) {
 const SHORTCUTS: { group: string; items: [string, string][] }[] = [
   {
     group: 'Files',
-    items: [[`${mod}S`, 'Save'], [`⇧${mod}S`, 'Save as'], [`${mod}O`, 'Open'], [`⇧${mod}N`, 'New map'], [`${mod}E`, 'Export as PNG'], [`${mod},`, 'Settings']],
+    items: [[`${mod}S`, 'Save'], [`⇧${mod}S`, 'Save as'], [`${mod}O`, 'Open'], [`${mod}N`, 'New map'], [`${mod}E`, 'Export as PNG'], [`${mod},`, 'Settings']],
   },
   {
     group: 'Topics',

@@ -78,7 +78,7 @@ export function TopBar() {
       </div>
 
       <div className="pointer-events-auto flex items-center rounded-xl border border-ui-border bg-ui-panel/95 px-1 shadow-sm backdrop-blur" data-testid="main-toolbar">
-        <IconBtn title="New map" onClick={() => newMap()}>
+        <IconBtn title={`New map (${mod}N)`} onClick={() => newMap()} testId="new-map-btn">
           <FilePlus size={16} />
         </IconBtn>
         <IconBtn title={`Open… (${mod}O)`} onClick={() => openMap()}>

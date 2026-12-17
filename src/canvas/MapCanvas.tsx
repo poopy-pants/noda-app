@@ -9,6 +9,7 @@ import { setCurrentLayout } from '../layout/current'
 import { descendants, isAncestor } from '../model/defaults'
 import { TopicNode, SummaryNode, NodePreview, type TopicData, type SummaryData } from './TopicNode'
 import { PathEdge, type PathEdgeData } from './PathEdge'
+import { openContextMenu } from './ContextMenu'
 import { mix } from '../model/themes'
 
 const nodeTypes = { topic: TopicNode, summary: SummaryNode }
@@ -563,7 +564,7 @@ export function MapCanvas() {
     [rf],
   )
 
-  // right-click empty canvas: same, a new central topic where you clicked
+  // right-click empty canvas: a menu (or, if chosen in Settings, a new central topic right there)
   const onPaneContextMenu = useCallback(
     (e: React.MouseEvent | MouseEvent) => {
       e.preventDefault()
@@ -571,10 +572,23 @@ export function MapCanvas() {
       if (st.relMode) return
       st.commitEdit()
       const p = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY })
-      st.addCentralTopic({ x: Math.round(p.x), y: Math.round(p.y) })
+      const at = { x: Math.round(p.x), y: Math.round(p.y) }
+      if (st.prefs.rightClick === 'topic') return st.addCentralTopic(at)
+      openContextMenu({ kind: 'pane', x: e.clientX, y: e.clientY, at })
     },
     [rf],
   )
+
+  // right-click a topic: select it (keeping a selection it's part of) and show what can be done with it
+  const onNodeContextMenu: NodeMouseHandler = useCallback((e, node) => {
+    e.preventDefault()
+    if (node.type === 'summary') return
+    const st = useStore.getState()
+    if (st.relMode) return
+    st.commitEdit()
+    if (!st.selectedIds.includes(node.id)) st.select([node.id])
+    openContextMenu({ kind: 'node', id: node.id, x: e.clientX, y: e.clientY })
+  }, [])
 
   const onEdgeClick = useCallback((e: React.MouseEvent, edge: Edge) => {
     const d = edge.data as PathEdgeData
@@ -652,6 +666,7 @@ export function MapCanvas() {
         onNodeDoubleClick={onNodeDoubleClick}
         onPaneClick={onPaneClick}
         onPaneContextMenu={onPaneContextMenu}
+        onNodeContextMenu={onNodeContextMenu}
         onEdgeClick={onEdgeClick}
         onEdgeDoubleClick={onEdgeDoubleClick}
         nodesDraggable={false}

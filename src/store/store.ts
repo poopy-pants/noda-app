@@ -1,9 +1,9 @@
 import { create } from 'zustand'
 import { temporal } from 'zundo'
 import type {
-  Appearance, BranchLayout, MapFile, MapSettings, NodeItem, NodeStyle, Relationship, Sheet, Summary,
+  Appearance, BranchLayout, StructureId, MapFile, MapSettings, NodeItem, NodeStyle, Relationship, Sheet, Summary,
 } from '../model/types'
-import { blankSheet, depthOf, descendants, fileForMode, isAncestor, normalizeFile, sampleFile, blankFile, uid } from '../model/defaults'
+import { blankSheet, defaultSettings, depthOf, descendants, fileForMode, isAncestor, normalizeFile, sampleFile, blankFile, uid } from '../model/defaults'
 import { markerGroupOf } from '../markers/markers'
 import { themeById } from '../model/themes'
 import { getCurrentLayout } from '../layout/current'
@@ -20,6 +20,8 @@ export interface Prefs {
   floatingToolbar: boolean
   addButtons: boolean
   spellcheck: boolean
+  /** Right-click on empty canvas: a menu, or straight to a new central topic. */
+  rightClick: 'menu' | 'topic'
   pitchTheme: 'noir' | 'paper' | 'colour'
   pitchAspect: 'auto' | '16:9' | '4:3'
   pitchDelivery: 'one' | 'all'
@@ -33,6 +35,7 @@ export const DEFAULT_PREFS: Prefs = {
   floatingToolbar: true,
   addButtons: true,
   spellcheck: false,
+  rightClick: 'menu',
   pitchTheme: 'noir',
   pitchAspect: 'auto',
   pitchDelivery: 'one',
@@ -64,6 +67,12 @@ interface UIState {
   zen: boolean
   prefs: Prefs
   settingsOpen: boolean
+  /** The New Map window. */
+  newMapOpen: boolean
+  /** Maps opened or saved lately, newest first (desktop paths). */
+  recent: string[]
+  /** An open "save changes first?" question, answered by the SavePrompt. */
+  savePrompt: { title: string; action: string; resolve: (choice: 'save' | 'discard' | 'cancel') => void } | null
   resizing: { id: string; width: number } | null
   fitRequest: number
   focusRequest: { id: string; n: number } | null
@@ -127,7 +136,8 @@ interface Actions {
   renameSheet: (id: string, title: string) => void
   deleteSheet: (id: string) => void
   setTitle: (title: string) => void
-  newFile: () => void
+  newFile: (structure?: StructureId) => void
+  forgetRecent: (path: string) => void
   loadFile: (raw: unknown, path: string | null) => void
   markSaved: (path: string | null, title?: string) => void
 }
@@ -159,17 +169,20 @@ function loadInitial(reopenLast: boolean): { file: MapFile; path: string | null 
   return { file: sampleFile(), path: null }
 }
 
-function loadPrefs(): { appearance: Appearance; inspectorOpen: boolean; prefs: Prefs } {
+function loadPrefs(): { appearance: Appearance; inspectorOpen: boolean; prefs: Prefs; recent: string[] } {
   try {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}')
     const prefs: Prefs = { ...DEFAULT_PREFS, ...(p.prefs ?? {}) }
     let appearance: Appearance = p.appearance === 'dark' ? 'dark' : 'light'
     if (prefs.appearanceMode === 'system') appearance = systemDark() ? 'dark' : 'light'
-    return { appearance, inspectorOpen: p.inspectorOpen !== false, prefs }
+    const recent = Array.isArray(p.recent) ? p.recent.filter((x: unknown) => typeof x === 'string').slice(0, 10) : []
+    return { appearance, inspectorOpen: p.inspectorOpen !== false, prefs, recent }
   } catch {
-    return { appearance: 'light', inspectorOpen: true, prefs: { ...DEFAULT_PREFS } }
+    return { appearance: 'light', inspectorOpen: true, prefs: { ...DEFAULT_PREFS }, recent: [] }
   }
 }
+/** Puts a path at the top of the recent list (no repeats, at most 10). */
+const withRecent = (list: string[], path: string) => [path, ...list.filter((p) => p !== path)].slice(0, 10)
 const systemDark = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches
 
 let clipboard: { nodes: NodeItem[]; roots: string[] } | null = null
@@ -236,6 +249,9 @@ export const useStore = create<Store>()(
         zen: false,
         prefs: prefs.prefs,
         settingsOpen: false,
+        newMapOpen: false,
+        recent: prefs.recent,
+        savePrompt: null,
         resizing: null,
         fitRequest: 0,
         focusRequest: null,
@@ -648,7 +664,7 @@ export const useStore = create<Store>()(
           get().requestFit()
         },
         setTitle: (title) => set({ file: { ...get().file, title }, dirty: true }),
-        newFile: () => {
+        newFile: (structure) => {
           const f = blankFile()
           const sheet = activeSheet(f)
           const last = activeSheet(get().file).settings
@@ -661,6 +677,11 @@ export const useStore = create<Store>()(
             sheet.settings.paletteId = t.palette
             sheet.settings.font = t.font
           }
+          if (structure) {
+            // A layout picked in the New Map window wins, with the connector that suits it.
+            sheet.settings.structure = structure
+            sheet.settings.connector = defaultSettings(structure).connector
+          }
           sheet.settings.pitch = { ...sheet.settings.pitch, theme: pr.pitchTheme, aspect: pr.pitchAspect, delivery: pr.pitchDelivery }
           set({ file: fileForMode(f, get().appearance === 'dark'), filePath: null, dirty: false, selectedIds: [sheet.rootId], extraSel: null, editing: null })
           useStore.temporal.getState().clear()
@@ -668,11 +689,12 @@ export const useStore = create<Store>()(
         },
         loadFile: (raw, path) => {
           const file = fileForMode(normalizeFile(raw), get().appearance === 'dark')
-          set({ file, filePath: path, dirty: false, selectedIds: [], extraSel: null, editing: null })
+          set({ file, filePath: path, dirty: false, selectedIds: [], extraSel: null, editing: null, ...(path ? { recent: withRecent(get().recent, path) } : {}) })
           useStore.temporal.getState().clear()
           get().requestFit()
         },
-        markSaved: (path, title) => set({ filePath: path, dirty: false, ...(title ? { file: { ...get().file, title } } : {}) }),
+        markSaved: (path, title) => set({ filePath: path, dirty: false, ...(title ? { file: { ...get().file, title } } : {}), ...(path ? { recent: withRecent(get().recent, path) } : {}) }),
+        forgetRecent: (path) => set({ recent: get().recent.filter((p) => p !== path) }),
       }
     },
     {
@@ -707,8 +729,8 @@ useStore.subscribe((s, prev) => {
       }
     }, 400)
   }
-  if (s.appearance !== prev.appearance || s.inspectorOpen !== prev.inspectorOpen || s.prefs !== prev.prefs) {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ appearance: s.appearance, inspectorOpen: s.inspectorOpen, prefs: s.prefs }))
+  if (s.appearance !== prev.appearance || s.inspectorOpen !== prev.inspectorOpen || s.prefs !== prev.prefs || s.recent !== prev.recent) {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ appearance: s.appearance, inspectorOpen: s.inspectorOpen, prefs: s.prefs, recent: s.recent }))
   }
 })
 
