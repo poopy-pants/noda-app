@@ -1,11 +1,12 @@
 import { create } from 'zustand'
 import { temporal } from 'zundo'
 import type {
-  Appearance, BranchLayout, StructureId, MapFile, MapSettings, NodeItem, NodeStyle, Relationship, Sheet, Summary,
+  Appearance, BranchLayout, StructureId, MapFile, MapSettings, NodeItem, NodeStyle, Relationship, Sheet, Summary, TaskInfo,
 } from '../model/types'
 import { blankSheet, defaultSettings, depthOf, descendants, fileForMode, isAncestor, normalizeFile, sampleFile, blankFile, uid } from '../model/defaults'
 import { markerGroupOf } from '../markers/markers'
 import { isCheckItem, isDone } from '../model/checklist'
+import type { Preset } from '../model/presets'
 import { themeById } from '../model/themes'
 import { getCurrentLayout } from '../layout/current'
 
@@ -25,7 +26,9 @@ export interface Prefs {
   rightClick: 'menu' | 'topic'
   pitchTheme: 'noir' | 'paper' | 'colour'
   pitchAspect: 'auto' | '16:9' | '4:3'
-  pitchDelivery: 'one' | 'all'
+  pitchDelivery: 'one' | 'breadth' | 'all'
+  /** Pitch and Zen mode take over the whole screen. */
+  fullscreen: boolean
 }
 export const DEFAULT_PREFS: Prefs = {
   appearanceMode: 'light',
@@ -40,6 +43,7 @@ export const DEFAULT_PREFS: Prefs = {
   pitchTheme: 'noir',
   pitchAspect: 'auto',
   pitchDelivery: 'one',
+  fullscreen: true,
 }
 export type PanelKind = 'format' | 'markers'
 
@@ -60,6 +64,7 @@ interface UIState {
   markerTab: 'marker' | 'sticker'
   relMode: { from: string } | null
   pitchOpen: boolean
+  /** The outline: the map as a full-page document. */
   outlineOpen: boolean
   filePath: string | null
   dirty: boolean
@@ -70,6 +75,8 @@ interface UIState {
   settingsOpen: boolean
   /** The New Map window. */
   newMapOpen: boolean
+  /** The Home screen: recent maps. */
+  homeOpen: boolean
   /** Maps opened or saved lately, newest first (desktop paths). */
   recent: string[]
   /** An open "save changes first?" question, answered by the SavePrompt. */
@@ -120,9 +127,18 @@ interface Actions {
   updateRelationship: (id: string, patch: Partial<Relationship>) => void
   deleteRelationship: (id: string) => void
   addSummary: () => void
+  /** Outline the selected sibling topics (or a whole tree) with a boundary; again on the same topics removes it. */
+  toggleBoundary: () => void
+  removeBoundariesOf: (id: string) => void
+  setLabels: (ids: string[], labels: string[]) => void
+  setTask: (ids: string[], task: TaskInfo | undefined) => void
   addCentralTopic: (at?: { x: number; y: number }) => void
   setFloatingPos: (id: string, x: number, y: number) => void
   setFloatingPositions: (moves: { id: string; x: number; y: number }[]) => void
+  /** Free positioning: shift topics (with their branches) by dx, dy. One undo step. */
+  nudgeNodes: (moves: { id: string; dx: number; dy: number }[]) => void
+  /** Put topics back in their automatic spot (all topics when no ids given). */
+  resetPositions: (ids?: string[]) => void
   toggleZen: () => void
   updateSummary: (id: string, patch: Partial<Summary>) => void
   deleteSummary: (id: string) => void
@@ -141,7 +157,9 @@ interface Actions {
   renameSheet: (id: string, title: string) => void
   deleteSheet: (id: string) => void
   setTitle: (title: string) => void
-  newFile: (structure?: StructureId) => void
+  newFile: (preset?: StructureId | Preset) => void
+  /** Switch the map to a layout-gallery tile: structure, line style and topic look together. */
+  applyPreset: (preset: Preset) => void
   forgetRecent: (path: string) => void
   loadFile: (raw: unknown, path: string | null) => void
   markSaved: (path: string | null, title?: string) => void
@@ -255,6 +273,7 @@ export const useStore = create<Store>()(
         prefs: prefs.prefs,
         settingsOpen: false,
         newMapOpen: false,
+        homeOpen: false,
         recent: prefs.recent,
         savePrompt: null,
         resizing: null,
@@ -418,6 +437,8 @@ export const useStore = create<Store>()(
                 sheet.floating = (sheet.floating ?? []).filter((f) => f.id !== id)
               }
               n.parentId = newParentId
+              // a free-placed topic starts fresh in its new home
+              delete n.offset
             }
             const np = sheet.nodes[newParentId]
             np.collapsed = false
@@ -562,6 +583,56 @@ export const useStore = create<Store>()(
           set({ extraSel: { kind: 'summary', id }, selectedIds: [] })
           get().startEdit(id, 'summary')
         },
+        toggleBoundary: () => {
+          const sheet0 = activeSheet(get().file)
+          const sel = get().selectedIds.filter((id) => sheet0.nodes[id])
+          if (!sel.length) return get().showToast('Select the topics to group first')
+          const parentId = sheet0.nodes[sel[0]].parentId
+          if (sel.some((id) => sheet0.nodes[id].parentId !== parentId)) return get().showToast('A boundary groups topics side by side under the same topic')
+          let fromId = sel[0]
+          let toId = sel[0]
+          if (parentId) {
+            const kids = sheet0.nodes[parentId].children
+            const idxs = sel.map((id) => kids.indexOf(id)).sort((a, b) => a - b)
+            fromId = kids[idxs[0]]
+            toId = kids[idxs[idxs.length - 1]]
+          }
+          const same = (sheet0.boundaries ?? []).find((b) => b.parentId === parentId && b.fromId === fromId && b.toId === toId)
+          mutate((sheet) => {
+            if (same) sheet.boundaries = (sheet.boundaries ?? []).filter((b) => b.id !== same.id)
+            else sheet.boundaries = [...(sheet.boundaries ?? []), { id: uid('bd'), parentId, fromId, toId }]
+          })
+        },
+        removeBoundariesOf: (id) =>
+          mutate((sheet) => {
+            sheet.boundaries = (sheet.boundaries ?? []).filter((b) => {
+              if (b.parentId === null) return b.fromId !== id
+              const kids = sheet.nodes[b.parentId]?.children ?? []
+              const [i0, i1] = [kids.indexOf(b.fromId), kids.indexOf(b.toId)].sort((a, c) => a - c)
+              const i = kids.indexOf(id)
+              return !(i >= i0 && i <= i1)
+            })
+          }),
+        setLabels: (ids, labels) =>
+          mutate((sheet) => {
+            ids.forEach((id) => {
+              const n = sheet.nodes[id]
+              if (!n) return
+              const clean = [...new Set(labels.map((l) => l.trim()).filter(Boolean))]
+              if (clean.length) n.labels = clean
+              else delete n.labels
+            })
+          }),
+        setTask: (ids, task) =>
+          mutate((sheet) => {
+            ids.forEach((id) => {
+              const n = sheet.nodes[id]
+              if (!n) return
+              const t = task ? Object.fromEntries(Object.entries(task).filter(([, v]) => v !== undefined && v !== '')) : {}
+              if (Object.keys(t).length) n.task = t as TaskInfo
+              else delete n.task
+            })
+          }),
         addCentralTopic: (at) => {
           get().commitEdit()
           let pos = at
@@ -579,6 +650,23 @@ export const useStore = create<Store>()(
           set({ focusRequest: { id, n: Date.now() } })
         },
         setFloatingPos: (id, x, y) => get().setFloatingPositions([{ id, x, y }]),
+        applyPreset: (preset) => get().updateSettings({ structure: preset.structure, connector: preset.connector, look: preset.look }),
+        nudgeNodes: (moves) =>
+          mutate((sheet) => {
+            for (const m of moves) {
+              const n = sheet.nodes[m.id]
+              if (!n?.parentId) continue
+              const x = Math.round((n.offset?.x ?? 0) + m.dx)
+              const y = Math.round((n.offset?.y ?? 0) + m.dy)
+              if (x || y) n.offset = { x, y }
+              else delete n.offset
+            }
+          }),
+        resetPositions: (ids) =>
+          mutate((sheet) => {
+            const list = ids ?? Object.keys(sheet.nodes)
+            list.forEach((id) => sheet.nodes[id] && delete sheet.nodes[id].offset)
+          }),
         setFloatingPositions: (moves) =>
           mutate((sheet) => {
             const at = new Map(moves.map((m) => [m.id, m]))
@@ -697,13 +785,14 @@ export const useStore = create<Store>()(
           get().requestFit()
         },
         setTitle: (title) => set({ file: { ...get().file, title }, dirty: true }),
-        newFile: (structure) => {
+        newFile: (preset) => {
+          const structure = typeof preset === 'string' ? preset : preset?.structure
           const f = blankFile()
           const sheet = activeSheet(f)
           const last = activeSheet(get().file).settings
           const pr = get().prefs
           if (pr.newMapUsesLast) {
-            sheet.settings = { ...sheet.settings, structure: last.structure, themeId: last.themeId, paletteId: last.paletteId, font: last.font, connector: last.connector, rainbow: last.rainbow, lineWidth: last.lineWidth, dotGrid: last.dotGrid, background: last.background }
+            sheet.settings = { ...sheet.settings, structure: last.structure, themeId: last.themeId, paletteId: last.paletteId, font: last.font, connector: last.connector, rainbow: last.rainbow, lineWidth: last.lineWidth, dotGrid: last.dotGrid, background: last.background, look: last.look }
           } else {
             sheet.settings = { ...sheet.settings, themeId: last.themeId }
             const t = themeById(sheet.settings.themeId)
@@ -715,14 +804,18 @@ export const useStore = create<Store>()(
             sheet.settings.structure = structure
             sheet.settings.connector = defaultSettings(structure).connector
           }
+          if (preset && typeof preset !== 'string') {
+            sheet.settings.connector = preset.connector
+            sheet.settings.look = preset.look
+          }
           sheet.settings.pitch = { ...sheet.settings.pitch, theme: pr.pitchTheme, aspect: pr.pitchAspect, delivery: pr.pitchDelivery }
-          set({ file: fileForMode(f, get().appearance === 'dark'), filePath: null, dirty: false, selectedIds: [sheet.rootId], extraSel: null, editing: null })
+          set({ homeOpen: false, file: fileForMode(f, get().appearance === 'dark'), filePath: null, dirty: false, selectedIds: [sheet.rootId], extraSel: null, editing: null })
           useStore.temporal.getState().clear()
           get().requestFit()
         },
         loadFile: (raw, path) => {
           const file = fileForMode(normalizeFile(raw), get().appearance === 'dark')
-          set({ file, filePath: path, dirty: false, selectedIds: [], extraSel: null, editing: null, ...(path ? { recent: withRecent(get().recent, path) } : {}) })
+          set({ homeOpen: false, file, filePath: path, dirty: false, selectedIds: [], extraSel: null, editing: null, ...(path ? { recent: withRecent(get().recent, path) } : {}) })
           useStore.temporal.getState().clear()
           get().requestFit()
         },

@@ -178,3 +178,28 @@ export function luminance(hex: string) {
 }
 
 export const readableOn = (bg: string, dark = '#1A1A1A', light = '#FFFFFF') => (luminance(bg) > 0.42 ? dark : light)
+
+/** Re-dress a theme's topics in one of the alternative looks (the style variants in the layout gallery). */
+export function withLook(t: Theme, look: import('./types').LookId | undefined): Theme {
+  if (!look || look === 'theme') return t
+  const lv = (base: LevelStyle, patch: Partial<LevelStyle>): LevelStyle => ({ ...base, ...patch })
+  switch (look) {
+    case 'outline':
+      // hollow topics with a coloured edge
+      return { ...t, main: lv(t.main, { fill: 'none', border: 'branch', text: 'auto' }), sub: lv(t.sub, { fill: 'none', border: 'branch', text: 'auto' }) }
+    case 'underline':
+      // text sitting on a coloured line
+      return { ...t, main: lv(t.main, { shape: 'underline', fill: 'none', border: 'branch', text: 'auto' }), sub: lv(t.sub, { shape: 'underline', fill: 'none', border: 'branch', text: 'auto' }) }
+    case 'pill':
+      return { ...t, root: lv(t.root, { shape: 'pill' }), main: lv(t.main, { shape: 'pill' }), sub: lv(t.sub, { shape: 'pill' }) }
+    case 'soft':
+      // gentle tinted boxes, no hard edges
+      return { ...t, main: lv(t.main, { fill: 'mix', border: 'none', text: 'auto', mix: 0.22 }), sub: lv(t.sub, { fill: 'mix', border: 'none', text: 'auto', mix: 0.12 }) }
+    case 'plain':
+      // headings underlined, details as plain text
+      return { ...t, main: lv(t.main, { shape: 'underline', fill: 'none', border: 'branch', text: 'auto' }), sub: lv(t.sub, { shape: 'rect', fill: 'none', border: 'none', text: 'auto' }) }
+    case 'square':
+      return { ...t, root: lv(t.root, { shape: 'rect' }), main: lv(t.main, { shape: 'rect' }), sub: lv(t.sub, { shape: 'rect' }) }
+  }
+  return t
+}

@@ -5,9 +5,10 @@
  */
 import { hierarchy, type HierarchyNode } from 'd3-hierarchy'
 import type { ConnectorId, LineWidthId, NodeItem, ShapeId, Sheet, StructureId } from '../model/types'
-import { FONTS, mix, paletteById, readableOn, themeById, type LevelStyle, type Paint, type Theme } from '../model/themes'
+import { FONTS, mix, paletteById, readableOn, themeById, withLook, type LevelStyle, type Paint, type Theme } from '../model/themes'
 import { fontString, wrapText } from './measure'
 import { isCheckItem, isDone, progressOf } from '../model/checklist'
+import { hasTask, taskLine } from '../model/task'
 
 export type Dir = 'right' | 'left' | 'down' | 'up'
 
@@ -44,6 +45,14 @@ export interface Box {
   progress?: { done: number; total: number }
   /** Width taken by the checkbox + progress ring + markers in front of the text. */
   leadW: number
+  /** Label chips under the text, with their measured widths. */
+  labels: string[]
+  labelW: number[]
+  /** Task info line under the text, and its progress (0–100) for the little bar. */
+  taskText: string
+  taskProgress?: number
+  /** Height of the label + task rows under the text. */
+  extraH: number
   descendantCount: number
   hasChildren: boolean
   collapsed: boolean
@@ -57,7 +66,9 @@ export interface EdgeOut {
   path: string
   color: string
   width: number
-  kind: 'branch' | 'spine' | 'relationship' | 'summary'
+  kind: 'branch' | 'spine' | 'relationship' | 'summary' | 'boundary'
+  /** Filled shapes (boundaries). */
+  fill?: string
   dashed?: boolean
   arrow?: { x: number; y: number; angle: number }
   label?: { x: number; y: number; text: string }
@@ -104,6 +115,17 @@ function resolvePaint(p: Paint, branch: string, canvas: string, amount = 0.22) {
   return p
 }
 
+/** Corner radius of a topic. Bubbles are fully round on one line; once the text wraps, the corners
+ *  stay small enough that no line of text can poke out past the curve. */
+export function cornerRadius(b: Pick<Box, 'shape' | 'h' | 'lines'>): number {
+  if (b.shape === 'pill') return b.lines.length > 1 ? Math.min(b.h / 2, 26) : b.h / 2
+  if (b.shape === 'rect') return 3
+  if (b.shape === 'underline') return 0
+  return Math.min(8, b.h / 4)
+}
+
+export const LABEL_ROW = 24
+export const TASK_ROW = 20
 export const CHECK_W = 22
 export const RING_W = 28
 
@@ -151,8 +173,17 @@ function makeBox(
   const markersW = (markers.length ? markers.length * 22 + 2 : 0) + checkW
   const textH = Math.max(wrapped.lines.length * lineHeight, markers.length || checkInfo.check !== undefined ? 18 : 0, checkInfo.progress ? 22 : 0)
   const stickerH = node.sticker ? 46 : 0
-  const contentW = fixedW ? fixedW - padX * 2 - 2 : Math.max(wrapped.width + markersW, node.sticker ? 40 : 0, 12)
-  const contentH = textH + stickerH
+  // labels and task info sit in small rows under the text
+  const labels = (node.labels ?? []).filter(Boolean)
+  const chipFont = fontString(11, 500, family, false)
+  const labelW = labels.map((l) => Math.ceil(wrapText(l, chipFont, 9999).width) + 14)
+  const chipsW = labelW.reduce((a, w) => a + w, 0) + Math.max(0, labels.length - 1) * 4
+  const task = hasTask(node.task) ? node.task : undefined
+  const taskText = task ? taskLine(task) : ''
+  const taskW = task ? Math.ceil(wrapText(taskText || ' ', fontString(11, 400, family, false), 9999).width) + (task.progress !== undefined ? 64 : 0) : 0
+  const extraH = (labels.length ? LABEL_ROW : 0) + (task ? TASK_ROW : 0)
+  const contentW = fixedW ? fixedW - padX * 2 - 2 : Math.max(wrapped.width + markersW, node.sticker ? 40 : 0, 12, chipsW, taskW)
+  const contentH = textH + stickerH + extraH
   let w = Math.ceil(contentW + padX * 2 + 2)
   let h = Math.ceil(contentH + padY * 2)
   if (shape === 'diamond') {
@@ -190,6 +221,11 @@ function makeBox(
     check: checkInfo.check,
     progress: checkInfo.progress,
     leadW: markersW,
+    labels,
+    labelW,
+    taskText,
+    taskProgress: task?.progress,
+    extraH,
     descendantCount,
     hasChildren: node.children.length > 0,
     collapsed: !!node.collapsed && node.children.length > 0,
@@ -235,9 +271,10 @@ function blockFor(id: string, dir: Dir, ctx: Ctx): Block {
     blk.y0 = Math.min(blk.y0, cb.y0 + cy)
     blk.y1 = Math.max(blk.y1, cb.y1 + cy)
   }
+  const braced = (n.style?.connector ?? ctx.connector) === 'brace'
   if (myDir === 'right' || myDir === 'left') {
     const vg = vGap(ctx, b.depth + 1)
-    const hg = hGap(ctx, b.depth)
+    const hg = hGap(ctx, b.depth) + (braced ? 22 : 0)
     const total = childBlocks.reduce((s, cb) => s + (cb.y1 - cb.y0), 0) + vg * (childBlocks.length - 1)
     let cur = -total / 2
     for (const cb of childBlocks) {
@@ -247,7 +284,9 @@ function blockFor(id: string, dir: Dir, ctx: Ctx): Block {
       cur += cb.y1 - cb.y0 + vg
     }
   } else {
-    const stack = b.depth > 0 && kids.every((k) => visibleKids(ctx.sheet.nodes[k]).length === 0)
+    // Tree Chart is an indented list all the way down; Org Chart only stacks its last level
+    const stack =
+      (ctx.structure === 'tree-right' || ctx.structure === 'grid') && !n.layout ? true : b.depth > 0 && kids.every((k) => visibleKids(ctx.sheet.nodes[k]).length === 0)
     ctx.stack[id] = stack
     if (stack) {
       const indent = Math.min(26, hw) + 14
@@ -266,7 +305,7 @@ function blockFor(id: string, dir: Dir, ctx: Ctx): Block {
         }
       }
     } else {
-      const lv = (b.depth === 0 ? 56 : 44) * ctx.gapScale
+      const lv = (b.depth === 0 ? 56 : 44) * ctx.gapScale + (braced ? 14 : 0)
       const hg = (b.depth === 0 ? 30 : 20) * ctx.gapScale
       const total = childBlocks.reduce((s, cb) => s + (cb.x1 - cb.x0), 0) + hg * (childBlocks.length - 1)
       let cur = -total / 2
@@ -361,10 +400,50 @@ function attachOut(p: Box, dir: Dir): [number, number] {
   }
 }
 
+/** One curly brace gathering all of a topic's children, with a short line from the topic to its tip. */
+function braceEdges(id: string, ctx: Ctx, dir: Dir): boolean {
+  const n = ctx.sheet.nodes[id]
+  const p = ctx.boxes[id]
+  const kids = visibleKids(n)
+  if (!kids.length) return false
+  const cs = kids.map((k) => ctx.boxes[k])
+  const width = edgeWidth(ctx, n, p.depth)
+  const color = p.depth === 0 ? cs[0].branchColor : p.branchColor
+  let path: string
+  if (dir === 'right' || dir === 'left') {
+    const s = dir === 'right' ? 1 : -1
+    const near = dir === 'right' ? Math.min(...cs.map((c) => c.x - c.w / 2)) : Math.max(...cs.map((c) => c.x + c.w / 2))
+    const [sx, sy] = attachOut(p, dir)
+    // centre the brace on the topic so the line into its tip runs straight
+    const half = Math.max(8, sy - Math.min(...cs.map((c) => c.y)), Math.max(...cs.map((c) => c.y)) - sy)
+    const a = sy - half
+    const b = sy + half
+    const base = near - s * 6
+    const tipX = base - s * 18
+    path = `M${f(sx)},${f(sy)} L${f(tipX)},${f(sy)} ` + bracePath(dir === 'right' ? 'left' : 'right', a, b, base)
+  } else {
+    const s = dir === 'down' ? 1 : -1
+    const near = dir === 'down' ? Math.min(...cs.map((c) => c.y - c.h / 2)) : Math.max(...cs.map((c) => c.y + c.h / 2))
+    const [sx, sy] = attachOut(p, dir)
+    const half = Math.max(8, sx - Math.min(...cs.map((c) => c.x)), Math.max(...cs.map((c) => c.x)) - sx)
+    const a = sx - half
+    const b = sx + half
+    const base = near - s * 6
+    const tipY = base - s * 18
+    path = `M${f(sx)},${f(sy)} L${f(sx)},${f(tipY)} ` + bracePath(dir === 'down' ? 'up' : 'down', a, b, base)
+  }
+  ctx.edges.push({ id: `e:${id}:${kids[0]}`, source: id, target: kids[0], path, color, width, kind: 'branch' })
+  for (const k of kids) genericEdges(k, ctx)
+  return true
+}
+
 function genericEdges(id: string, ctx: Ctx) {
   const n = ctx.sheet.nodes[id]
   const p = ctx.boxes[id]
   const dir = ctx.childDir[id]
+  if ((n.style?.connector ?? ctx.connector) === 'brace' && !ctx.stack[id] && (dir === 'right' || dir === 'left' || dir === 'down' || dir === 'up')) {
+    if (braceEdges(id, ctx, dir)) return
+  }
   for (const k of visibleKids(n)) {
     const c = ctx.boxes[k]
     const connector = n.style?.connector ?? ctx.connector
@@ -387,6 +466,60 @@ function genericEdges(id: string, ctx: Ctx) {
     }
     if (path) ctx.edges.push({ id: `e:${id}:${k}`, source: id, target: k, path, color: c.branchColor, width: edgeWidth(ctx, n, p.depth), kind: 'branch' })
     genericEdges(k, ctx)
+  }
+}
+
+/** Connector between two topics placed freely: leaves from whichever side faces the child. */
+function freePath(p: Box, c: Box, connector: ConnectorId) {
+  const dx = c.x - p.x
+  const dy = c.y - p.y
+  const gapX = Math.abs(dx) - (p.w + c.w) / 2
+  const gapY = Math.abs(dy) - (p.h + c.h) / 2
+  if (gapX >= gapY) {
+    const dir: Dir = dx >= 0 ? 'right' : 'left'
+    const [sx, sy] = attachOut(p, dir)
+    const [ex, ey] = attachIn(c, dir)
+    return hPath(sx, sy, ex, ey, connector)
+  }
+  const dir: Dir = dy >= 0 ? 'down' : 'up'
+  const [sx, sy] = attachOut(p, dir)
+  const [ex, ey] = attachIn(c, dir)
+  return vPath(sx, sy, ex, ey, connector)
+}
+
+/** Free positioning: shift each dragged topic (with its branch) and redraw the lines that changed. */
+function applyOffsets(ctx: Ctx, rootId: string, edgeStart: number) {
+  const nodes = ctx.sheet.nodes
+  const cum: Record<string, { x: number; y: number }> = { [rootId]: { x: 0, y: 0 } }
+  let any = false
+  const walk = (id: string) => {
+    for (const k of visibleKids(nodes[id])) {
+      const o = nodes[k]?.offset
+      if (o && (o.x || o.y)) any = true
+      cum[k] = { x: cum[id].x + (o?.x ?? 0), y: cum[id].y + (o?.y ?? 0) }
+      walk(k)
+    }
+  }
+  walk(rootId)
+  if (!any) return
+  for (const [id, o] of Object.entries(cum)) {
+    const b = ctx.boxes[id]
+    if (!b || (!o.x && !o.y)) continue
+    b.x += o.x
+    b.y += o.y
+  }
+  for (let i = edgeStart; i < ctx.edges.length; i++) {
+    const e = ctx.edges[i]
+    const a = cum[e.source]
+    const t = cum[e.target]
+    if (!a) continue
+    if (e.kind === 'branch' && t && (t.x !== a.x || t.y !== a.y)) {
+      const n = nodes[e.source]
+      e.path = freePath(ctx.boxes[e.source], ctx.boxes[e.target], n?.style?.connector ?? ctx.connector)
+    } else if (a.x || a.y) {
+      e.path = translatePath(e.path, a.x, a.y)
+      if (e.arrow) e.arrow = { ...e.arrow, x: e.arrow.x + a.x, y: e.arrow.y + a.y }
+    }
   }
 }
 
@@ -556,7 +689,9 @@ function layoutFishbone(ctx: Ctx) {
       const h = cb.y1 - cb.y0
       const cy = side === 'up' ? -d - cb.y1 : d - cb.y0
       const bx = -Math.abs(cy) / tan
-      const cx = bx - 16 - cb.x1
+      // the bone slants, so keep the whole branch clear of it at its farthest edge from the spine, not just its middle
+      const far = side === 'up' ? Math.abs(cy + cb.y0) : Math.abs(cy + cb.y1)
+      const cx = -far / tan - 16 - cb.x1
       rel.push({ cx, cy, attach: bx, blk: cb })
       d += h + vg
     }
@@ -611,6 +746,178 @@ function layoutFishbone(ctx: Ctx) {
   ctx.extents.x0 = Math.min(ctx.extents.x0, tail - 10)
 }
 
+// ---------- tables ----------
+/** Lines that frame cells and sections: a soft version of the text colour. */
+function gridColor(ctx: Ctx) {
+  return ctx.theme.dark ? 'rgba(255,255,255,0.22)' : 'rgba(31,36,48,0.22)'
+}
+
+/** Turn a topic into a table cell of the given size, top-left at (x, y). */
+function asCell(ctx: Ctx, b: Box, x: number, y: number, w: number, h: number, depth: number) {
+  b.x = x + w / 2
+  b.y = y + h / 2
+  b.w = w
+  b.h = h
+  b.shape = 'rect'
+  b.border = gridColor(ctx)
+  b.borderWidth = 1
+  if (b.fill === 'transparent') b.fill = depth === 0 ? b.fill : ctx.theme.dark ? 'rgba(255,255,255,0.03)' : '#FFFFFF'
+  b.align = depth === 0 ? 'center' : 'left'
+  b.badgeSide = 'right'
+}
+
+/** Tree Table: the central topic heads the table; each level is a column, each branch spans the rows of its leaves. */
+function layoutTreeTable(ctx: Ctx) {
+  const { sheet } = ctx
+  const rootId = sheet.rootId
+  const root = ctx.boxes[rootId]
+  const depthOf: Record<string, number> = {}
+  let maxDepth = 0
+  const walk = (id: string, d: number) => {
+    depthOf[id] = d
+    maxDepth = Math.max(maxDepth, d)
+    visibleKids(sheet.nodes[id]).forEach((k) => walk(k, d + 1))
+  }
+  walk(rootId, 0)
+  const colW: number[] = Array(maxDepth + 1).fill(0)
+  for (const [id, d] of Object.entries(depthOf)) if (d > 0) colW[d] = Math.max(colW[d], ctx.boxes[id].w + 16)
+  const colX: number[] = [0, 0]
+  for (let d = 1; d <= maxDepth; d++) colX[d + 1] = colX[d] + colW[d]
+  const tableW = Math.max(colX[maxDepth + 1] ?? 0, root.w + 40)
+  // stretch the last column so the table is at least as wide as its heading
+  if (maxDepth >= 1 && colX[maxDepth + 1] < tableW) colW[maxDepth] += tableW - colX[maxDepth + 1]
+  const rowPad = 14
+  const hOf: Record<string, number> = {}
+  const measure = (id: string): number => {
+    const kids = visibleKids(sheet.nodes[id])
+    const own = ctx.boxes[id].h + rowPad
+    if (!kids.length) return (hOf[id] = own)
+    const sum = kids.reduce((a, k) => a + measure(k), 0)
+    if (sum < own) {
+      // give the spare height to the last child, all the way down
+      let last = kids[kids.length - 1]
+      const extra = own - sum
+      for (;;) {
+        hOf[last] += extra
+        const lk = visibleKids(sheet.nodes[last])
+        if (!lk.length) break
+        last = lk[lk.length - 1]
+      }
+    }
+    return (hOf[id] = Math.max(own, sum))
+  }
+  const kids = visibleKids(sheet.nodes[rootId])
+  kids.forEach(measure)
+  const headH = root.h + rowPad
+  const left = -tableW / 2
+  const top = -headH / 2
+  asCell(ctx, root, left, top, tableW, headH, 0)
+  root.badgeSide = 'down'
+  ctx.childDir[rootId] = 'down'
+  const place = (id: string, y: number) => {
+    const d = depthOf[id]
+    const kk = visibleKids(sheet.nodes[id])
+    // a topic with nothing under it reaches to the table's right edge
+    const w = kk.length ? colW[d] : tableW - (colX[d] - 0)
+    asCell(ctx, ctx.boxes[id], left + colX[d], y, w, hOf[id], d)
+    ctx.childDir[id] = 'right'
+    let cy = y
+    for (const k of kk) {
+      place(k, cy)
+      cy += hOf[k]
+    }
+  }
+  let y = top + headH
+  for (const k of kids) {
+    place(k, y)
+    y += hOf[k]
+  }
+}
+
+/** Matrix: main topics are the rows; their subtopics fill the columns, each cell holding a small branch. */
+function layoutMatrix(ctx: Ctx) {
+  const { sheet } = ctx
+  const rootId = sheet.rootId
+  const root = ctx.boxes[rootId]
+  const rows = visibleKids(sheet.nodes[rootId])
+  ctx.childDir[rootId] = 'down'
+  root.badgeSide = 'down'
+  const pad = 18
+  const cols = Math.max(1, ...rows.map((r) => visibleKids(sheet.nodes[r]).length))
+  const blocks: (Block | null)[][] = rows.map((r) => {
+    ctx.childDir[r] = 'right'
+    const kk = visibleKids(sheet.nodes[r])
+    return Array.from({ length: cols }, (_, j) => (kk[j] ? blockFor(kk[j], 'right', ctx) : null))
+  })
+  const headW = Math.max(60, ...rows.map((r) => ctx.boxes[r].w + 24))
+  const colW = Array.from({ length: cols }, (_, j) => Math.max(90, ...blocks.map((row) => (row[j] ? row[j]!.x1 - row[j]!.x0 + pad * 2 : 0))))
+  const rowH = rows.map((r, i) => Math.max(ctx.boxes[r].h + pad, ...blocks[i].map((b) => (b ? b.y1 - b.y0 + pad * 2 : 0))))
+  const tableW = Math.max(headW + colW.reduce((a, b) => a + b, 0), root.w + 40)
+  if (cols && headW + colW.reduce((a, b) => a + b, 0) < tableW) colW[cols - 1] += tableW - headW - colW.reduce((a, b) => a + b, 0)
+  const headH = root.h + 14
+  const left = -tableW / 2
+  const top = -headH / 2
+  asCell(ctx, root, left, top, tableW, headH, 0)
+  let y = top + headH
+  const lines: string[] = []
+  rows.forEach((r, i) => {
+    asCell(ctx, ctx.boxes[r], left, y, headW, rowH[i], 1)
+    let x = left + headW
+    blocks[i].forEach((b, j) => {
+      lines.push(`M${f(x)},${f(y)} H${f(x + colW[j])} V${f(y + rowH[i])} H${f(x)} Z`)
+      if (b) {
+        const kids = visibleKids(sheet.nodes[r])
+        place(b, x + pad - b.x0, y + rowH[i] / 2 - (b.y0 + b.y1) / 2, ctx)
+        genericEdges(kids[j], ctx)
+      }
+      x += colW[j]
+    })
+    y += rowH[i]
+  })
+  if (lines.length)
+    ctx.edges.push({ id: `grid:${rootId}`, source: rootId, target: rows[0], path: lines.join(' '), color: gridColor(ctx), width: 1, kind: 'spine' })
+}
+
+/** Grid: the central topic on top, each main topic a card below with its branch listed inside. */
+function layoutGrid(ctx: Ctx) {
+  const { sheet } = ctx
+  const rootId = sheet.rootId
+  const root = ctx.boxes[rootId]
+  const kids = visibleKids(sheet.nodes[rootId])
+  ctx.childDir[rootId] = 'down'
+  root.badgeSide = 'down'
+  if (!kids.length) return
+  const cols = kids.length <= 3 ? kids.length : kids.length === 4 ? 2 : Math.min(4, Math.ceil(Math.sqrt(kids.length)))
+  const pad = 18
+  const gap = 18 * ctx.gapScale
+  const blocks = kids.map((k) => blockFor(k, 'down', ctx))
+  const nRows = Math.ceil(kids.length / cols)
+  const colW = Array.from({ length: cols }, (_, c) => Math.max(140, ...blocks.filter((_, i) => i % cols === c).map((b) => b.x1 - b.x0 + pad * 2)))
+  const rowH = Array.from({ length: nRows }, (_, r) => Math.max(...blocks.slice(r * cols, r * cols + cols).map((b) => b.y1 - b.y0 + pad * 2)))
+  const totalW = colW.reduce((a, b) => a + b, 0) + gap * (cols - 1)
+  const top = root.h / 2 + 28 * ctx.gapScale
+  const frames: string[] = []
+  let y = top
+  for (let r = 0; r < nRows; r++) {
+    let x = -totalW / 2
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c
+      if (i >= kids.length) break
+      const b = blocks[i]
+      place(b, x + pad - b.x0, y + pad - b.y0, ctx)
+      const w = colW[c]
+      const h = rowH[r]
+      const rr = 10
+      frames.push(`M${f(x + rr)},${f(y)} H${f(x + w - rr)} Q${f(x + w)},${f(y)} ${f(x + w)},${f(y + rr)} V${f(y + h - rr)} Q${f(x + w)},${f(y + h)} ${f(x + w - rr)},${f(y + h)} H${f(x + rr)} Q${f(x)},${f(y + h)} ${f(x)},${f(y + h - rr)} V${f(y + rr)} Q${f(x)},${f(y)} ${f(x + rr)},${f(y)} Z`)
+      genericEdges(kids[i], ctx)
+      x += w + gap
+    }
+    y += rowH[r] + gap
+  }
+  ctx.edges.push({ id: `grid:${rootId}`, source: rootId, target: kids[0], path: frames.join(' '), color: gridColor(ctx), width: 1.2, kind: 'spine' })
+  ctx.extents.y1 = Math.max(ctx.extents.y1, y)
+}
+
 // ---------- summaries & relationships ----------
 function bracePath(dir: Dir, a: number, b: number, base: number) {
   const m = (a + b) / 2
@@ -656,6 +963,40 @@ export interface LayoutOptions {
 }
 
 /** Moves every coordinate of an absolute SVG path (M, L, C, Q, H, V commands). */
+/** Mirror a path left-to-right around x = 0. */
+function mirrorPath(d: string) {
+  return d.replace(/([MLCQHV])([^MLCQHV]*)/g, (_m, cmd: string, args: string) => {
+    const nums = args.trim().split(/[\s,]+/).filter(Boolean).map(Number)
+    if (cmd === 'H') return `H${nums.map((n) => f(-n)).join(' ')} `
+    if (cmd === 'V') return `V${nums.map((n) => f(n)).join(' ')} `
+    const pairs: string[] = []
+    for (let i = 0; i < nums.length; i += 2) pairs.push(`${f(-nums[i])},${f(nums[i + 1])}`)
+    return `${cmd}${pairs.join(' ')} `
+  }).trim()
+}
+
+const flipDir = (d: Dir): Dir => (d === 'left' ? 'right' : d === 'right' ? 'left' : d)
+
+/** Flip one tree's layout left-to-right (topics keep reading normally; only their places and lines flip). */
+function mirrorX(ctx: Ctx, ids: string[], edgeStart: number) {
+  for (const id of ids) {
+    const b = ctx.boxes[id]
+    if (!b) continue
+    b.x = -b.x
+    b.badgeSide = flipDir(b.badgeSide)
+    const cd = ctx.childDir[id]
+    if (cd === 'left' || cd === 'right') ctx.childDir[id] = flipDir(cd)
+    if (ctx.side[id]) ctx.side[id] = flipDir(ctx.side[id])
+  }
+  for (let i = edgeStart; i < ctx.edges.length; i++) {
+    const e = ctx.edges[i]
+    e.path = mirrorPath(e.path)
+    if (e.arrow) e.arrow = { ...e.arrow, x: -e.arrow.x, angle: 180 - e.arrow.angle }
+  }
+  const ex = ctx.extents
+  ctx.extents = { ...ex, x0: Number.isFinite(ex.x1) ? -ex.x1 : ex.x0, x1: Number.isFinite(ex.x0) ? -ex.x0 : ex.x1 }
+}
+
 export function translatePath(d: string, dx: number, dy: number) {
   return d.replace(/([MLCQHV])([^MLCQHV]*)/g, (_m, cmd: string, args: string) => {
     const nums = args.trim().split(/[\s,]+/).filter(Boolean).map(Number)
@@ -669,7 +1010,7 @@ export function translatePath(d: string, dx: number, dy: number) {
 
 export function computeLayout(sheet: Sheet, opts: LayoutOptions = {}): LayoutResult {
   const s = sheet.settings
-  const theme = themeById(s.themeId)
+  const theme = withLook(themeById(s.themeId), s.look)
   const canvas = s.background ?? theme.canvas
   const family = FONTS[s.font]?.css ?? FONTS.system.css
   const palette = paletteById(s.paletteId).colors
@@ -728,7 +1069,11 @@ export function computeLayout(sheet: Sheet, opts: LayoutOptions = {}): LayoutRes
         layoutMindmap(ctx, s.balanced)
         break
       case 'logic-right':
+      case 'brace':
         layoutDirectional(ctx, 'right')
+        break
+      case 'tree-right':
+        layoutDirectional(ctx, 'down')
         break
       case 'logic-left':
         layoutDirectional(ctx, 'left')
@@ -739,10 +1084,23 @@ export function computeLayout(sheet: Sheet, opts: LayoutOptions = {}): LayoutRes
       case 'timeline':
         layoutTimeline(ctx)
         break
+      case 'tree-table':
+        layoutTreeTable(ctx)
+        break
+      case 'matrix':
+        layoutMatrix(ctx)
+        break
+      case 'grid':
+        layoutGrid(ctx)
+        break
       case 'fishbone':
         layoutFishbone(ctx)
+        // the fish is built head-right; flip it so it reads from the central topic out to the right
+        mirrorX(ctx, ids, edgeStart)
         break
     }
+
+    if (s.freeLayout) applyOffsets(ctx, r.id, edgeStart)
 
     if (r.x || r.y) {
       for (const id of ids) {
@@ -758,6 +1116,8 @@ export function computeLayout(sheet: Sheet, opts: LayoutOptions = {}): LayoutRes
     const ex = ctx.extents
     if (Number.isFinite(ex.x0)) totalExt.x0 = Math.min(totalExt.x0, ex.x0 + r.x)
     if (Number.isFinite(ex.x1)) totalExt.x1 = Math.max(totalExt.x1, ex.x1 + r.x)
+    if (Number.isFinite(ex.y0)) totalExt.y0 = Math.min(totalExt.y0, ex.y0 + r.y)
+    if (Number.isFinite(ex.y1)) totalExt.y1 = Math.max(totalExt.y1, ex.y1 + r.y)
   }
   ctx.sheet = sheet
   ctx.extents = totalExt
@@ -779,7 +1139,7 @@ export function computeLayout(sheet: Sheet, opts: LayoutOptions = {}): LayoutRes
     const cd = ctx.childDir[sm.parentId]
     if (cd === 'mixed') dir = ctx.side[sm.fromId] ?? 'right'
     else if (cd === 'stalk' || cd === 'up' || cd === 'down') dir = ctx.stack[sm.parentId] || cd === 'stalk' ? 'right' : (cd as Dir)
-    else if (cd === 'bone') dir = 'left'
+    else if (cd === 'bone') dir = 'right'
     else dir = (cd as Dir) ?? 'right'
     if ((cd === 'up' || cd === 'down') && sheet.settings.structure === 'timeline') dir = 'right'
     const x0 = Math.min(...members.map((m) => m.x - m.w / 2))
@@ -850,6 +1210,61 @@ export function computeLayout(sheet: Sheet, opts: LayoutOptions = {}): LayoutRes
       ctrl: { p0: [p0[0], p0[1]], c1, c2, p3: [p3[0], p3[1]] },
     })
   }
+
+  // boundaries: a soft dashed outline round a run of siblings (or a whole tree), drawn under everything else
+  const bounds: EdgeOut[] = []
+  const pending = [...(sheet.boundaries ?? [])]
+  for (let bi = 0; bi < pending.length; bi++) {
+    const bd = pending[bi]
+    const members: Box[] = []
+    if (bd.parentId === null) {
+      if (!ctx.boxes[bd.fromId]) continue
+      subtreeBoxes(ctx, bd.fromId, members)
+    } else {
+      const parent = sheet.nodes[bd.parentId]
+      if (!parent || parent.collapsed || !ctx.boxes[bd.parentId]) continue
+      let i0 = parent.children.indexOf(bd.fromId)
+      let i1 = parent.children.indexOf(bd.toId)
+      if (i0 < 0 || i1 < 0) continue
+      if (i0 > i1) [i0, i1] = [i1, i0]
+      // in a mind map the topics can sit on both sides of the centre: outline each side on its own
+      const run = parent.children.slice(i0, i1 + 1).filter((k) => ctx.boxes[k])
+      const sides = [...new Set(run.map((k) => ctx.side[k] ?? 'one'))]
+      if (sides.length > 1) {
+        sides.forEach((sd, si) => {
+          const part = run.filter((k) => (ctx.side[k] ?? 'one') === sd)
+          const extra = { ...bd, id: `${bd.id}:${si}`, fromId: part[0], toId: part[part.length - 1] }
+          pending.push(extra)
+        })
+        continue
+      }
+      run.forEach((k) => subtreeBoxes(ctx, k, members))
+    }
+    if (!members.length) continue
+    const pad = 10
+    const x0 = Math.min(...members.map((m) => m.x - m.w / 2)) - pad
+    const x1 = Math.max(...members.map((m) => m.x + m.w / 2)) + pad
+    const y0 = Math.min(...members.map((m) => m.y - m.h / 2)) - pad
+    const y1 = Math.max(...members.map((m) => m.y + m.h / 2)) + pad
+    const r = 14
+    const color = ctx.boxes[bd.fromId]?.branchColor ?? theme.accent
+    bounds.push({
+      id: `bd:${bd.id}`,
+      source: bd.fromId,
+      target: bd.toId,
+      path: `M${f(x0 + r)},${f(y0)} H${f(x1 - r)} Q${f(x1)},${f(y0)} ${f(x1)},${f(y0 + r)} V${f(y1 - r)} Q${f(x1)},${f(y1)} ${f(x1 - r)},${f(y1)} H${f(x0 + r)} Q${f(x0)},${f(y1)} ${f(x0)},${f(y1 - r)} V${f(y0 + r)} Q${f(x0)},${f(y0)} ${f(x0 + r)},${f(y0)} Z`,
+      color,
+      width: 1.5,
+      kind: 'boundary',
+      dashed: true,
+      fill: color,
+    })
+    ctx.extents.x0 = Math.min(ctx.extents.x0, x0)
+    ctx.extents.x1 = Math.max(ctx.extents.x1, x1)
+    ctx.extents.y0 = Math.min(ctx.extents.y0, y0)
+    ctx.extents.y1 = Math.max(ctx.extents.y1, y1)
+  }
+  ctx.edges.unshift(...bounds)
 
   // bounds
   const e = ctx.extents

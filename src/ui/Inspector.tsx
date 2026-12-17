@@ -4,13 +4,16 @@ import {
   Underline, Diamond, RectangleHorizontal, Minus, Trash2,
 } from 'lucide-react'
 import { useStore, activeSheet } from '../store/store'
-import type { BranchLayout, ConnectorId, FontId, LineWidthId, ShapeId, StructureId } from '../model/types'
+import type { BranchLayout, ConnectorId, FontId, LineWidthId, PitchSettings, ShapeId, StructureId } from '../model/types'
 import { FONTS, PALETTES, THEMES, themeById } from '../model/themes'
 import { getCurrentLayout } from '../layout/current'
 import { MARKER_GROUPS, MarkerIcon, STICKERS, StickerArt } from '../markers/markers'
 import { Caption, ColorButton, Row, Section, Segmented, Select, Toggle } from './controls'
-import { PaletteStrip, STRUCTURES, StructureThumb, ThemeThumb } from './thumbs'
-import { checkForUpdatesNow, isDesktop } from './UpdatePrompt'
+import { PaletteStrip, STRUCTURES, ThemeThumb } from './thumbs'
+import { LayoutGallery } from './LayoutGallery'
+import { getPitchScreen, listScreens, setPitchScreen } from '../services/fullscreen'
+import { LayoutPreview } from './LayoutPreview'
+import { currentPreset } from '../model/presets'
 
 const SHAPES: { value: ShapeId; label: React.ReactNode; title: string }[] = [
   { value: 'rounded', label: <Square size={14} className="rounded" />, title: 'Rounded rectangle' },
@@ -24,6 +27,21 @@ const CONNECTORS: { value: ConnectorId; label: string }[] = [
   { value: 'curve', label: 'Curved' },
   { value: 'elbow', label: 'Elbow' },
   { value: 'straight', label: 'Straight' },
+  { value: 'brace', label: 'Brace' },
+]
+
+const pl = (d: string) => (
+  <svg width="20" height="14" viewBox="0 0 20 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d={d} />
+  </svg>
+)
+type PitchLayout = NonNullable<PitchSettings['layout']>
+const PITCH_LAYOUTS: { value: PitchLayout; label: React.ReactNode; title: string }[] = [
+  { value: 'brace', label: pl('M5 1 Q3 1 3 3 V5.5 Q3 7 1.5 7 Q3 7 3 8.5 V11 Q3 13 5 13 M8 2 H19 M8 7 H19 M8 12 H19'), title: 'Brace' },
+  { value: 'list', label: pl('M2 2 H3 M2 7 H3 M2 12 H3 M6 2 H18 M6 7 H18 M6 12 H18'), title: 'List' },
+  { value: 'indent', label: pl('M2 1 V12 M2 4 H5 M2 8 H5 M2 12 H5 M8 4 H18 M8 8 H18 M8 12 H18 M2 1 H12'), title: 'Indented' },
+  { value: 'branch', label: pl('M2 7 H6 M6 7 Q9 7 9 2 H18 M6 7 H18 M6 7 Q9 7 9 12 H18'), title: 'Branch' },
+  { value: 'spine', label: pl('M1 7 H19 M6 7 V2 M6 2 H10 M13 7 V12 M13 12 H17'), title: 'Spine' },
 ]
 
 const LINE_WIDTHS: { value: LineWidthId; label: string }[] = [
@@ -276,6 +294,37 @@ const PITCH_LOOKS = [
   { id: 'paper', label: 'Paper', hint: 'Warm paper, serif headings, a touch of branch colour', bg: '#F4EFE6', ink: '#1E1B17' },
   { id: 'colour', label: 'Colour', hint: "Each topic fills the stage with its branch's colour", bg: '', ink: '#fff' },
 ] as const
+/** Only when a second display is plugged in: choose where Pitch presents. */
+function ScreenPicker() {
+  const [screens, setScreens] = useState<{ name: string; current: boolean }[]>([])
+  const [pick, setPick] = useState(getPitchScreen() ?? '')
+  useEffect(() => {
+    let live = true
+    const load = () => listScreens().then((l) => live && setScreens(l))
+    load()
+    // displays come and go; look again when the window regains focus
+    window.addEventListener('focus', load)
+    return () => {
+      live = false
+      window.removeEventListener('focus', load)
+    }
+  }, [])
+  if (screens.length < 2) return null
+  return (
+    <div className="mt-2 flex items-center justify-between gap-2" data-testid="pitch-screen">
+      <span className="text-[12px] text-ui-muted">Present on</span>
+      <Select
+        value={pick}
+        options={[{ value: '', label: 'This screen' }, ...screens.filter((x) => !x.current).map((x) => ({ value: x.name, label: x.name }))]}
+        onChange={(v) => {
+          setPick(v)
+          setPitchScreen(v || null)
+        }}
+      />
+    </div>
+  )
+}
+
 function PitchTab() {
   const sheet = useStore((s) => activeSheet(s.file))
   const p = sheet.settings.pitch
@@ -315,6 +364,7 @@ function PitchTab() {
         >
           <Play size={13} fill="currentColor" /> Start Pitch
         </button>
+        <ScreenPicker />
       </div>
       <Section title="Slides">
         <Row label="Aspect Ratio">
@@ -332,12 +382,26 @@ function PitchTab() {
           <Select
             className="mt-1 w-full"
             value={p.delivery}
-            options={[{ value: 'one', label: 'One by one – drill into each topic' }, { value: 'all', label: 'A topic and all its subtopics' }]}
+            options={[
+              { value: 'one', label: 'One by one – drill into each topic' },
+              { value: 'breadth', label: 'One by one – then drill in' },
+              { value: 'all', label: 'A topic and all its subtopics' },
+            ]}
             onChange={(v) => set({ delivery: v })}
           />
         </div>
         <div>
-          <Caption>Layout</Caption>
+          <Caption>Layout{!p.layout || p.layout === 'auto' ? ' · Auto' : ''}</Caption>
+          <div className="mt-1" data-testid="pitch-layout">
+            <Segmented
+              value={p.layout ?? 'auto'}
+              options={PITCH_LAYOUTS}
+              onChange={(v) => set({ layout: v === p.layout ? 'auto' : v })}
+            />
+          </div>
+        </div>
+        <div>
+          <Caption>Alignment</Caption>
           <div className="mt-1">
             <Segmented
               value={p.align}
@@ -372,14 +436,15 @@ function MapTab({ openPicker }: { openPicker: (k: 'structure' | 'palette') => vo
         <button
           className="flex w-full items-center gap-3 rounded-xl border border-ui-border bg-ui-segment p-2 text-left hover:border-accent/60"
           onClick={() => openPicker('structure')}
+          data-picker-toggle
           data-testid="structure-button"
         >
-          <span className="flex items-center justify-center rounded-md bg-white px-1">
-            <StructureThumb id={s.structure} w={74} h={40} />
+          <span className="flex h-[42px] w-[78px] shrink-0 items-center justify-center overflow-hidden rounded-md p-1" style={{ background: s.background ?? theme.canvas }}>
+            <LayoutPreview structure={s.structure} connector={s.connector} look={s.look ?? 'theme'} base={s} />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] font-medium text-ui-text">{structure.name}</span>
-            <span className="block truncate text-2xs text-ui-subtle">{structure.hint}</span>
+            <span className="block truncate text-2xs text-ui-subtle">{currentPreset(s) ? `${currentPreset(s)!.name} · ${structure.hint}` : structure.hint}</span>
           </span>
           <ChevronDown size={14} className="text-ui-subtle" />
         </button>
@@ -391,20 +456,11 @@ function MapTab({ openPicker }: { openPicker: (k: 'structure' | 'palette') => vo
           <button
             className="flex h-8 flex-1 items-center gap-2 rounded-md border border-ui-border bg-ui-field px-2 hover:border-accent/60"
             onClick={() => openPicker('palette')}
+            data-picker-toggle
           >
             <PaletteStrip id={palette.id} className="h-3.5 w-14" />
             <span className="flex-1 text-left text-[13px] text-ui-text">{palette.name}</span>
             <ChevronDown size={12} className="text-ui-subtle" />
-          </button>
-          <button
-            title="Next colour theme"
-            className="flex h-8 w-8 items-center justify-center rounded-md border border-ui-border bg-ui-field text-ui-muted hover:text-ui-text"
-            onClick={() => {
-              const i = PALETTES.findIndex((p) => p.id === s.paletteId)
-              set({ paletteId: PALETTES[(i + 1) % PALETTES.length].id })
-            }}
-          >
-            <Plus size={14} />
           </button>
         </div>
         <div className="mt-3 grid grid-cols-3 gap-2">
@@ -463,6 +519,17 @@ function MapTab({ openPicker }: { openPicker: (k: 'structure' | 'palette') => vo
         <Row label="Compact Map">
           <Toggle checked={s.compact} onChange={(v) => set({ compact: v })} label="Compact map" />
         </Row>
+        <Row label="Free Positioning">
+          <Toggle checked={!!s.freeLayout} onChange={(v) => set({ freeLayout: v })} label="Free positioning" />
+        </Row>
+        {s.freeLayout && (
+          <p className="-mt-1 text-[11.5px] leading-snug text-ui-muted">
+            Drag topics anywhere. Drop one onto another topic to move it into that branch.{' '}
+            <button className="text-[#2F80ED] hover:underline" data-testid="reset-positions" onClick={() => st().resetPositions()}>
+              Reset all positions
+            </button>
+          </p>
+        )}
         <Row label="Relationship follows topic colour">
           <Toggle checked={s.relFollowTopic} onChange={(v) => set({ relFollowTopic: v })} label="Relationship colour" />
         </Row>
@@ -488,29 +555,7 @@ function MapTab({ openPicker }: { openPicker: (k: 'structure' | 'palette') => vo
         <Caption>Switches the app and the map together, so the map background always matches.</Caption>
       </Section>
 
-      {isDesktop && <UpdatesSection />}
     </>
-  )
-}
-
-function UpdatesSection() {
-  const [version, setVersion] = useState('')
-  useEffect(() => {
-    import('@tauri-apps/api/app').then(({ getVersion }) => getVersion().then(setVersion)).catch(() => {})
-  }, [])
-  return (
-    <Section title="Updates">
-      <Row label={version ? `Noda ${version}` : 'Noda'}>
-        <button
-          className="h-7 rounded-md border border-ui-border px-2.5 text-[12px] text-ui-muted hover:bg-ui-hover hover:text-ui-text"
-          onClick={checkForUpdatesNow}
-          data-testid="check-updates"
-        >
-          Check for updates
-        </button>
-      </Row>
-      <Caption>Noda also checks GitHub for a newer version each time it opens.</Caption>
-    </Section>
   )
 }
 
@@ -572,38 +617,18 @@ function MarkersPanel() {
 
 // ---------------- pickers (float to the left of the panel) ----------------
 function StructurePicker({ onClose }: { onClose: () => void }) {
-  const structure = useStore((s) => activeSheet(s.file).settings.structure)
-  const groups = [...new Set(STRUCTURES.map((s) => s.group))]
+  const settings = useStore((s) => activeSheet(s.file).settings)
+  const theme = themeById(settings.themeId)
   return (
-    <div className="pop-in scroll-thin absolute right-[calc(100%+8px)] top-14 z-40 max-h-[calc(100%-80px)] w-[372px] overflow-y-auto rounded-2xl border border-ui-border bg-ui-elevated/95 p-4 shadow-ui backdrop-blur" data-testid="structure-picker">
-      {groups.map((g) => (
-        <div key={g} className="mb-3 last:mb-0">
-          <div className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-ui-text">
-            <span className="text-[9px]">▼</span>
-            {g}
-          </div>
-          <div className="grid grid-cols-3 gap-2.5">
-            {STRUCTURES.filter((s) => s.group === g).map((s) => (
-              <button
-                key={s.id}
-                title={s.name}
-                onClick={() => {
-                  const cur = useStore.getState()
-                  const patch: { structure: StructureId; connector?: ConnectorId } = { structure: s.id }
-                  if (s.id === 'tree' || s.id.startsWith('logic')) patch.connector = 'elbow'
-                  else if (s.id === 'mindmap') patch.connector = 'curve'
-                  else if (s.id === 'fishbone' || s.id === 'timeline') patch.connector = 'elbow'
-                  cur.updateSettings(patch)
-                  onClose()
-                }}
-                className={`flex h-[66px] items-center justify-center rounded-lg bg-white shadow-sm ${structure === s.id ? 'ring-2 ring-accent' : 'ring-1 ring-black/5 hover:ring-accent/50'}`}
-              >
-                <StructureThumb id={s.id} w={96} h={52} />
-              </button>
-            ))}
-          </div>
-        </div>
-      ))}
+    <div className="pop-in scroll-thin absolute right-[calc(100%+8px)] top-14 z-40 max-h-[calc(100%-80px)] w-[392px] overflow-y-auto rounded-2xl border border-ui-border bg-ui-elevated/95 p-4 shadow-ui backdrop-blur" data-testid="structure-picker">
+      <LayoutGallery
+        base={{ ...settings, background: settings.background ?? theme.canvas }}
+        selectedId={currentPreset(settings)?.id}
+        onPick={(p) => {
+          useStore.getState().applyPreset(p)
+          onClose()
+        }}
+      />
     </div>
   )
 }
@@ -651,20 +676,25 @@ export function Inspector() {
   const setUI = useStore((s) => s.setUI)
   const [picker, setPicker] = useState<'structure' | 'palette' | null>(null)
   const ref = useRef<HTMLDivElement>(null)
+  const pickerRef = useRef<HTMLDivElement>(null)
 
+  // Any click outside the open picker closes it (its own opener button toggles it instead).
   useEffect(() => {
     if (!picker) return
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setPicker(null)
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as HTMLElement
+      if (pickerRef.current?.contains(t) || t.closest?.('[data-picker-toggle]')) return
+      setPicker(null)
     }
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setPicker(null)
-    window.addEventListener('mousedown', onDown)
+    window.addEventListener('pointerdown', onDown, true)
     window.addEventListener('keydown', onKey)
     return () => {
-      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('pointerdown', onDown, true)
       window.removeEventListener('keydown', onKey)
     }
   }, [picker])
+  useEffect(() => setPicker(null), [tab, panel])
 
   return (
     <aside ref={ref} className="relative flex w-inspector shrink-0 flex-col rounded-xl border border-ui-border bg-ui-panel" data-testid="inspector">
@@ -701,8 +731,10 @@ export function Inspector() {
           <MapTab openPicker={(k) => setPicker(picker === k ? null : k)} />
         )}
       </div>
-      {picker === 'structure' && <StructurePicker onClose={() => setPicker(null)} />}
-      {picker === 'palette' && <PalettePicker onClose={() => setPicker(null)} />}
+      <div ref={pickerRef} className="contents">
+        {picker === 'structure' && <StructurePicker onClose={() => setPicker(null)} />}
+        {picker === 'palette' && <PalettePicker onClose={() => setPicker(null)} />}
+      </div>
     </aside>
   )
 }

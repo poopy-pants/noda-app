@@ -1,3 +1,4 @@
+import type { Preset } from '../model/presets'
 import { useStore, activeSheet } from '../store/store'
 import type { StructureId } from '../model/types'
 import { openTextFile, saveTextFile, saveBinaryFile, baseName, isTauri } from './fileService'
@@ -9,7 +10,7 @@ const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '-').trim() || 'Mind
 /** Noda's own map file: JSON inside, with its own extension so it isn't mistaken for any other JSON.
  *  Older maps saved as .json still open. */
 export const MAP_EXT = 'noda'
-const stripMapExt = (name: string) => name.replace(/\.(noda|json)$/i, '')
+export const stripMapExt = (name: string) => name.replace(/\.(noda|json)$/i, '')
 
 export async function saveMap(saveAs = false): Promise<boolean> {
   const st = useStore.getState()
@@ -131,10 +132,10 @@ export function newMap() {
 }
 
 /** Starts a fresh map in the chosen layout, asking about unsaved changes first. */
-export async function createMap(structure?: StructureId) {
+export async function createMap(preset?: StructureId | Preset) {
   useStore.getState().setUI({ newMapOpen: false })
   if (!(await confirmLeave('starting a new map'))) return
-  useStore.getState().newFile(structure)
+  useStore.getState().newFile(preset)
 }
 
 /** The Mac menu bar's File and Noda menus send their choices here. */

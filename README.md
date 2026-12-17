@@ -24,6 +24,9 @@
 - **Five ways to see your ideas.** Mind Map, Logic Chart, Tree Chart, Timeline and Fishbone. Switch any time.
 - **Make it yours.** Colour themes, light and dark mode, markers and stickers.
 - **Present straight from your map.** Pitch mode turns your branches into slides.
+- **Lots of layouts.** Mind map, logic chart, brace map, org chart, tree chart, timeline, fishbone, tree table, matrix and grid, each with style variants.
+- **Boundaries, labels and tasks.** Group topics with a boundary, tag them with labels, and give them dates, a duration and progress.
+- **Tidy or free.** Maps lay themselves out neatly, or switch on Free positioning (Map tab) and drag topics anywhere.
 - **Checklists.** Turn any topic into a checklist, tick its subtopics off and watch the progress ring fill up.
 - **Share it your way.** Export to PNG, SVG or Markdown.
 - **Always up to date.** Noda checks for new versions when it opens and updates itself in one click.

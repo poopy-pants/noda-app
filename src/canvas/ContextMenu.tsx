@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { create } from 'zustand'
 import {
   ChevronsDownUp, ChevronsUpDown, ClipboardPaste, Copy, CornerDownRight, Eraser, Focus, GitBranchPlus, ListPlus, Maximize, PenLine, Play,
-  ListChecks, Plus, Scissors, SquareCheck, Spline, SquareDashedBottom, Trash2,
+  ListChecks, LocateFixed, Plus, SquareDashed, Scissors, SquareCheck, Spline, SquareDashedBottom, Trash2,
 } from 'lucide-react'
 import { useStore, activeSheet } from '../store/store'
 import { mod } from '../ui/controls'
@@ -14,6 +14,17 @@ export const openContextMenu = (ctx: Ctx) => useCtx.setState({ ctx })
 const close = () => useCtx.setState({ ctx: null })
 
 type Entry = { label: string; icon: ReactNode; keys?: string; run: () => void; danger?: boolean; disabled?: boolean } | 'sep'
+
+/** Is this topic inside one of the map's boundaries? */
+function inBoundary(sheet: ReturnType<typeof activeSheet>, id: string) {
+  return (sheet.boundaries ?? []).some((b) => {
+    if (b.parentId === null) return b.fromId === id
+    const kids = sheet.nodes[b.parentId]?.children ?? []
+    const [i0, i1] = [kids.indexOf(b.fromId), kids.indexOf(b.toId)].sort((a, c) => a - c)
+    const i = kids.indexOf(id)
+    return i >= 0 && i >= i0 && i <= i1
+  })
+}
 
 function entriesFor(ctx: Ctx): Entry[] {
   const st = useStore.getState()
@@ -61,6 +72,12 @@ function entriesFor(ctx: Ctx): Entry[] {
       ? ([{ label: isDone(sheet.nodes, ctx.id) ? 'Mark as not done' : 'Mark as done', icon: <SquareCheck size={14} />, keys: `${mod}↩`, run: () => st.toggleDone(st.selectedIds.length ? st.selectedIds : [ctx.id]) }] as Entry[])
       : []),
     { label: n.checklist ? 'Remove checklist' : 'Make checklist', icon: <ListChecks size={14} />, keys: `${mod}L`, run: () => st.setChecklist(st.selectedIds.length ? st.selectedIds : [ctx.id], !n.checklist) },
+    ...(sheet.settings.freeLayout && (n.offset || st.selectedIds.some((id) => sheet.nodes[id]?.offset))
+      ? ([{ label: 'Reset position', icon: <LocateFixed size={14} />, run: () => st.resetPositions(st.selectedIds.length ? st.selectedIds : [ctx.id]) }] as Entry[])
+      : []),
+    ...(inBoundary(sheet, ctx.id)
+      ? ([{ label: 'Remove boundary', icon: <SquareDashed size={14} />, run: () => st.removeBoundariesOf(ctx.id) }] as Entry[])
+      : ([{ label: 'Boundary', icon: <SquareDashed size={14} />, run: () => { if (!st.selectedIds.includes(ctx.id)) st.select([ctx.id]); useStore.getState().toggleBoundary() } }] as Entry[])),
     { label: 'Reset style', icon: <Eraser size={14} />, run: () => st.resetStyle(st.selectedIds.length ? st.selectedIds : [ctx.id]) },
     'sep',
     { label: many ? 'Delete topics' : 'Delete', icon: <Trash2 size={14} />, keys: '⌫', danger: true, disabled: isMainRoot && !many, run: () => st.deleteSelected() },

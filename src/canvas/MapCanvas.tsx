@@ -302,13 +302,15 @@ export function MapCanvas() {
       const l = layoutRef.current
       const p = rf.screenToFlowPosition({ x: clientX, y: clientY })
       const sh = activeSheet(useStore.getState().file)
+      // free positioning: only dropping right onto a topic re-parents; anywhere else just moves
+      const free = !!sh.settings.freeLayout
       for (const id of l.order) {
         if (exclude.has(id)) continue
         const b = l.boxes[id]
-        const pad = 10
+        const pad = free ? 0 : 10
         if (p.x < b.x - b.w / 2 - pad || p.x > b.x + b.w / 2 + pad || p.y < b.y - b.h / 2 - pad || p.y > b.y + b.h / 2 + pad) continue
         const parentId = sh.nodes[id]?.parentId
-        if (!parentId) return { id, zone: 'into' }
+        if (!parentId || free) return { id, zone: 'into' }
         const parentDir = l.boxes[parentId]?.badgeSide
         const vertical = !(parentDir === 'down' || parentDir === 'up') || l.boxes[parentId] === undefined
         const t = vertical ? (p.y - (b.y - b.h / 2)) / b.h : (p.x - (b.x - b.w / 2)) / b.w
@@ -418,10 +420,12 @@ export function MapCanvas() {
           acc += l0.boxes[g].h + gap
         }
         const grabTop = tops[group.indexOf(id)]
+        const free = !!sh.settings.freeLayout
+        // free positioning keeps the topics where they are relative to each other
         const items: DragItem[] = group.map((g, i) => ({
           id: g,
-          ox: 0,
-          oy: tops[i] - grabTop,
+          ox: free ? l0.boxes[g].x - l0.boxes[g].w / 2 - (b.x - b.w / 2) : 0,
+          oy: free ? l0.boxes[g].y - l0.boxes[g].h / 2 - (b.y - b.h / 2) : tops[i] - grabTop,
           hidden: descendants(sh, g).length,
         }))
         let active = false
@@ -472,6 +476,16 @@ export function MapCanvas() {
                 return { id: it.id, x: last.x + it.ox + bx.w / 2, y: last.y + it.oy + bx.h / 2 }
               })
             if (moves.length) s2.setFloatingPositions(moves)
+            // free positioning: everything else lands where it was dropped
+            if (sh2.settings.freeLayout) {
+              const nudges = items
+                .filter((it) => sh2.nodes[it.id]?.parentId)
+                .map((it) => {
+                  const bx = layoutRef.current.boxes[it.id]
+                  return { id: it.id, dx: last.x + it.ox - (bx.x - bx.w / 2), dy: last.y + it.oy - (bx.y - bx.h / 2) }
+                })
+              if (nudges.length) s2.nudgeNodes(nudges)
+            }
           }
         }
         window.addEventListener('pointermove', move)

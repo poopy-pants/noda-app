@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useRef } from 'react'
 import { Handle, Position, useReactFlow, type NodeProps } from '@xyflow/react'
 import { GitBranchPlus, ListPlus, Spline, Braces, Smile, Trash2, Plus, ListChecks } from 'lucide-react'
-import { CHECK_W, RING_W, type Box, type Dir } from '../layout/engine'
+import { CHECK_W, LABEL_ROW, RING_W, TASK_ROW, cornerRadius, type Box, type Dir } from '../layout/engine'
 import { useStore, activeSheet } from '../store/store'
 import { MarkerIcon, StickerArt } from '../markers/markers'
 import { readableOn } from '../model/themes'
@@ -59,7 +59,7 @@ function ShapeBackground({ box, selected, selColor }: { box: Box; selected: bool
       </svg>
     )
   }
-  const radius = shape === 'pill' ? h / 2 : shape === 'rect' ? 3 : shape === 'underline' ? 0 : Math.min(8, h / 4)
+  const radius = cornerRadius(box)
   const style: React.CSSProperties =
     shape === 'underline'
       ? { borderBottom: `${borderWidth}px solid ${border}` }
@@ -306,6 +306,42 @@ export function ProgressRing({ done, total, color, size = 22 }: { done: number; 
   )
 }
 
+/** Label chips and the task line, in small rows under the text. */
+function Extras({ box }: { box: Box }) {
+  if (!box.extraH) return null
+  const c = box.textColor
+  return (
+    <div className="flex flex-col items-center" style={{ width: box.w - box.padX * 2 - 2 }}>
+      {box.labels.length > 0 && (
+        <div className="flex items-end justify-center gap-1" style={{ height: LABEL_ROW }} data-testid="topic-labels">
+          {box.labels.map((l, i) => (
+            <span
+              key={i}
+              className="whitespace-nowrap rounded-full text-center"
+              style={{ width: box.labelW[i], height: 18, lineHeight: '18px', fontSize: 11, fontWeight: 500, color: c, background: `color-mix(in srgb, ${c} 12%, transparent)`, fontFamily: box.fontFamily }}
+            >
+              {l}
+            </span>
+          ))}
+        </div>
+      )}
+      {(box.taskText || box.taskProgress !== undefined) && (
+        <div className="flex items-end justify-center gap-2" style={{ height: TASK_ROW, fontSize: 11, color: c, opacity: 0.8, fontFamily: box.fontFamily }} data-testid="topic-task">
+          {box.taskText && <span className="whitespace-nowrap">{box.taskText}</span>}
+          {box.taskProgress !== undefined && (
+            <span className="flex items-center gap-1 whitespace-nowrap">
+              <span className="relative inline-block h-[4px] w-[30px] overflow-hidden rounded-full" style={{ background: `color-mix(in srgb, ${c} 22%, transparent)` }}>
+                <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${box.taskProgress}%`, background: c }} />
+              </span>
+              {box.taskProgress}%
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** Everything in front of the text: tick box, progress ring, markers. */
 function Lead({ box, interactive }: { box: Box; interactive?: boolean }) {
   if (!box.leadW) return null
@@ -444,6 +480,7 @@ function TopicNodeImpl({ data }: NodeProps) {
             )}
           </div>
         </div>
+        <Extras box={box} />
       </div>
 
       {/* collapse / expand badge */}

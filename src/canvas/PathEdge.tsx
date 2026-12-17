@@ -59,7 +59,8 @@ function PathEdgeImpl({ data }: EdgeProps) {
       {d.selected && <path d={e.path} fill="none" stroke={d.selectionColor} strokeOpacity={0.25} strokeWidth={e.width + 6} />}
       <path
         d={e.path}
-        fill="none"
+        fill={e.fill ?? 'none'}
+        fillOpacity={e.fill ? 0.07 : undefined}
         stroke={color}
         strokeWidth={e.width}
         strokeDasharray={e.dashed ? '6 5' : undefined}

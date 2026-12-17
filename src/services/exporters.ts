@@ -1,5 +1,6 @@
-import { CHECK_W, RING_W, type Box, type LayoutResult } from '../layout/engine'
+import { CHECK_W, LABEL_ROW, RING_W, TASK_ROW, cornerRadius, type Box, type LayoutResult } from '../layout/engine'
 import { readableOn } from '../model/themes'
+import { taskLine } from '../model/task'
 import { isCheckItem, isDone, progressOf } from '../model/checklist'
 import type { Sheet } from '../model/types'
 import { markerById, stickerById } from '../markers/markers'
@@ -16,7 +17,7 @@ function shapeSvg(b: Box) {
   if (b.shape === 'underline') {
     return `<line x1="${x}" y1="${y + b.h - b.borderWidth / 2}" x2="${x + b.w}" y2="${y + b.h - b.borderWidth / 2}" stroke="${stroke}" stroke-width="${b.borderWidth}"/>`
   }
-  const r = b.shape === 'pill' ? b.h / 2 : b.shape === 'rect' ? 3 : Math.min(8, b.h / 4)
+  const r = cornerRadius(b)
   const inset = b.borderWidth / 2
   return `<rect x="${x + inset}" y="${y + inset}" width="${b.w - b.borderWidth}" height="${b.h - b.borderWidth}" rx="${r}" fill="${b.fill === 'transparent' ? 'none' : b.fill}" stroke="${stroke}" stroke-width="${b.borderWidth}"/>`
 }
@@ -26,7 +27,7 @@ function contentSvg(b: Box, defs: string[]) {
   const stickerH = b.sticker ? 46 : 0
   const markersW = b.leadW
   const textH = Math.max(b.lines.length * b.lineHeight, b.markers.length || b.check !== undefined ? 18 : 0, b.progress ? 22 : 0)
-  const contentH = textH + stickerH
+  const contentH = textH + stickerH + b.extraH
   const rowW = b.w - b.padX * 2 - 2
   const left = b.x - rowW / 2
   const top = b.y - contentH / 2
@@ -95,6 +96,26 @@ function contentSvg(b: Box, defs: string[]) {
       `<text x="${tx}" y="${y}" dominant-baseline="central" text-anchor="${anchor}" fill="${b.textColor}" font-size="${b.fontSize}" font-weight="${b.fontWeight}"${b.italic ? ' font-style="italic"' : ''}${deco ? ` text-decoration="${deco}"` : ''} font-family="${esc(b.fontFamily)}"${b.check && b.fill === 'transparent' ? ' opacity="0.55"' : ''} xml:space="preserve">${esc(line)}</text>`,
     )
   })
+  // label chips and task line under the text
+  let ey = rowTop + textH
+  const font = esc(b.fontFamily)
+  if (b.labels.length) {
+    const total = b.labelW.reduce((a, w) => a + w, 0) + (b.labels.length - 1) * 4
+    let lx = b.x - total / 2
+    const cy = ey + LABEL_ROW - 9
+    b.labels.forEach((l, i) => {
+      const w = b.labelW[i]
+      parts.push(`<rect x="${lx}" y="${cy - 9}" width="${w}" height="18" rx="9" fill="${b.textColor}" fill-opacity="0.12"/>`)
+      parts.push(`<text x="${lx + w / 2}" y="${cy}" dominant-baseline="central" text-anchor="middle" font-size="11" font-weight="500" fill="${b.textColor}" font-family="${font}">${esc(l)}</text>`)
+      lx += w + 4
+    })
+    ey += LABEL_ROW
+  }
+  if (b.taskText || b.taskProgress !== undefined) {
+    const cy = ey + TASK_ROW - 7
+    const label = [b.taskText, b.taskProgress !== undefined ? `${b.taskProgress}%` : ''].filter(Boolean).join('  ·  ')
+    parts.push(`<text x="${b.x}" y="${cy}" dominant-baseline="central" text-anchor="middle" font-size="11" fill="${b.textColor}" fill-opacity="0.8" font-family="${font}">${esc(label)}</text>`)
+  }
   return parts.join('')
 }
 
@@ -108,7 +129,7 @@ export function layoutToSvg(layout: LayoutResult, pad = 48): { svg: string; widt
   const edgesBelow = layout.edges.filter((e) => e.kind !== 'relationship')
   const rels = layout.edges.filter((e) => e.kind === 'relationship')
   for (const e of edgesBelow) {
-    body.push(`<path d="${e.path}" fill="none" stroke="${e.color}" stroke-width="${e.width}" stroke-linecap="round" stroke-linejoin="round"/>`)
+    body.push(`<path d="${e.path}" fill="${e.fill ?? 'none'}"${e.fill ? ' fill-opacity="0.07"' : ''} stroke="${e.color}" stroke-width="${e.width}"${e.dashed ? ' stroke-dasharray="6 5"' : ''} stroke-linecap="round" stroke-linejoin="round"/>`)
     if (e.arrow)
       body.push(`<path d="M2,0 L-12,-7 L-12,7 Z" transform="translate(${e.arrow.x},${e.arrow.y}) rotate(${e.arrow.angle})" fill="${e.color}"/>`)
   }
@@ -183,7 +204,8 @@ export function sheetToMarkdown(sheet: Sheet): string {
     const walk = (id: string, depth: number) => {
       const n = sheet.nodes[id]
       const box = isCheckItem(sheet.nodes, id) ? (isDone(sheet.nodes, id) ? '[x] ' : '[ ] ') : ''
-      out.push(`${'  '.repeat(depth)}- ${box}${oneLine(n.text)}${tag(id)}`)
+      const extra = [n.labels?.length ? n.labels.map((l) => `\`${l}\``).join(' ') : '', taskLine(n.task), n.task?.progress !== undefined ? `${n.task.progress}%` : ''].filter(Boolean).join(' · ')
+      out.push(`${'  '.repeat(depth)}- ${box}${oneLine(n.text)}${tag(id)}${extra ? ` — ${extra}` : ''}`)
       n.children.forEach((c) => walk(c, depth + 1))
     }
     m.children.forEach((c) => walk(c, 0))

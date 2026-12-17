@@ -12,7 +12,7 @@ export function defaultSettings(structure: StructureId = 'mindmap', themeId = 'm
     themeId,
     paletteId: theme.palette,
     rainbow: true,
-    connector: structure === 'logic-right' || structure === 'logic-left' || structure === 'tree' ? 'elbow' : 'curve',
+    connector: structure === 'brace' ? 'brace' : structure === 'logic-right' || structure === 'logic-left' || structure === 'tree' || structure === 'tree-right' || structure === 'tree-table' || structure === 'grid' ? 'elbow' : 'curve',
     dotGrid: true,
     font: theme.font,
     lineWidth: 'default',

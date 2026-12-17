@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useReactFlow, useViewport } from '@xyflow/react'
-import { ChevronDown, ListTree, Maximize, Play, Plus, X } from 'lucide-react'
+import { ChevronDown, Expand, ListTree, Play, Plus, X } from 'lucide-react'
 import { useStore, activeSheet } from '../store/store'
-import { usePopover } from './controls'
+import { mod, usePopover } from './controls'
 
 function SheetTabs() {
   const sheets = useStore((s) => s.file.sheets)
@@ -107,14 +107,14 @@ export function BottomBar() {
         </div>
         <span className="mx-1 h-4 w-px bg-ui-border" />
         <button
-          title="Outline"
+          title="Outline – read and edit the map as a document"
           className={`flex h-7 w-7 items-center justify-center rounded-md hover:bg-ui-hover hover:text-ui-text ${outlineOpen ? 'bg-ui-active text-ui-text shadow-sm' : ''}`}
           onClick={() => st().setUI({ outlineOpen: !outlineOpen })}
         >
           <ListTree size={15} />
         </button>
-        <button title="Fit to view" className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-ui-hover hover:text-ui-text" onClick={() => st().requestFit()}>
-          <Maximize size={14} />
+        <button title={`Zen mode – just the map, full screen (⇧${mod}F)`} data-testid="zen" className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-ui-hover hover:text-ui-text" onClick={() => st().toggleZen()}>
+          <Expand size={14} />
         </button>
         <button title="Pitch – present this map" className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-ui-hover hover:text-ui-text" onClick={() => st().setUI({ pitchOpen: true })}>
           <Play size={14} />

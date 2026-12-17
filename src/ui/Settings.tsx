@@ -45,6 +45,9 @@ function General({ p, set }: { p: Prefs; set: (x: Partial<Prefs>) => void }) {
         <Item label="Reopen where you left off" hint="Start with the map you had open last time. Off: start with a blank map.">
           <Toggle checked={p.reopenLast} onChange={(v) => set({ reopenLast: v })} />
         </Item>
+        <Item label="Full screen for Pitch and Zen" hint="Pitch and Zen mode fill the whole screen. Esc brings the window back.">
+          <Toggle checked={p.fullscreen} onChange={(v) => set({ fullscreen: v })} />
+        </Item>
       </Card>
       <Heading>Updates</Heading>
       <Card>
@@ -129,7 +132,7 @@ function Pitch({ p, set }: { p: Prefs; set: (x: Partial<Prefs>) => void }) {
           <Select value={p.pitchAspect} className="w-40" options={[{ value: 'auto', label: 'Fill the screen' }, { value: '16:9', label: '16:9' }, { value: '4:3', label: '4:3' }]} onChange={(v) => set({ pitchAspect: v })} />
         </Item>
         <Item label="Delivery">
-          <Select value={p.pitchDelivery} className="w-52" options={[{ value: 'one', label: 'One by one – drill in' }, { value: 'all', label: 'A topic and all its subtopics' }]} onChange={(v) => set({ pitchDelivery: v })} />
+          <Select value={p.pitchDelivery} className="w-52" options={[{ value: 'one', label: 'One by one – drill in' }, { value: 'breadth', label: 'One by one – then drill in' }, { value: 'all', label: 'A topic and all its subtopics' }]} onChange={(v) => set({ pitchDelivery: v })} />
         </Item>
       </Card>
       <p className="mt-3 px-1 text-[12px] leading-snug text-ui-muted">Each map keeps its own Pitch settings, so these apply to maps you create from now on. To change the map you have open, use the Pitch tab in the side panel.</p>
@@ -147,7 +150,7 @@ const SHORTCUTS: { group: string; items: [string, string][] }[] = [
     items: [
       ['Tab', 'Add subtopic'], ['Enter', 'Add topic after'], ['⇧Enter', 'Add topic before'], [`⇧${mod}Enter`, 'New central topic'],
       ['F2 / Space', 'Edit topic text'], ['Delete', 'Delete topic and its branch'], ['Arrow keys', 'Move between topics'], ['⌥↑ / ⌥↓', 'Reorder among siblings'],
-      [`${mod}C / X / V`, 'Copy, cut, paste branches'], [`${mod}/`, 'Collapse or expand'], [`${mod}L`, 'Make checklist'], [`${mod}Enter`, 'Tick checklist item'], [`${mod}B`, 'Bold'], [`${mod}I`, 'Italic'],
+      [`${mod}C / X / V`, 'Copy, cut, paste branches'], [`${mod}/`, 'Collapse or expand'], [`⇧${mod}H`, 'Home – recent maps'], ['Esc', 'Leave Pitch or Zen mode'], [`${mod}L`, 'Make checklist'], [`${mod}Enter`, 'Tick checklist item'], [`${mod}B`, 'Bold'], [`${mod}I`, 'Italic'],
     ],
   },
   { group: 'Edit', items: [[`${mod}Z`, 'Undo'], [`⇧${mod}Z`, 'Redo']] },
@@ -197,7 +200,7 @@ function About() {
     import('@tauri-apps/api/app').then((m) => m.getVersion()).then(setVersion).catch(() => {})
   }, [])
   return (
-    <div className="flex flex-col items-center pt-4 text-center">
+    <div className="flex min-h-full flex-col items-center justify-center pb-4 text-center">
       <img src="/noda-icon.png" alt="" className="h-20 w-20" />
       <div className="mt-3 text-[20px] font-bold text-ui-text">Noda</div>
       <div className="text-[13px] text-ui-muted">{version ? `Version ${version}` : 'Web version'}</div>
@@ -207,18 +210,6 @@ function About() {
       <p className="mt-3 flex items-center gap-1.5 text-[13px] font-medium text-ui-text">
         Doing it for the love <Heart size={14} className="fill-[#E5484D] text-[#E5484D]" />
       </p>
-      <div className="mt-6 w-full text-left">
-        <Card>
-          <Item label="Source & downloads" hint="github.com/poopy-pants/noda-app">
-            <button
-              onClick={() => navigator.clipboard.writeText('https://github.com/poopy-pants/noda-app').then(() => useStore.getState().showToast('Link copied'))}
-              className="h-7 rounded-md border border-ui-border bg-ui-field px-3 text-[12.5px] text-ui-text hover:bg-ui-hover"
-            >
-              Copy link
-            </button>
-          </Item>
-        </Card>
-      </div>
     </div>
   )
 }

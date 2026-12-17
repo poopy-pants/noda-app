@@ -29,6 +29,12 @@ export function useKeyboard() {
         st.setUI({ settingsOpen: !st.settingsOpen })
         return
       }
+      // Home: ⇧⌘H opens or closes it
+      if (mod && e.shiftKey && lower === 'h') {
+        e.preventDefault()
+        st.setUI({ homeOpen: !st.homeOpen })
+        return
+      }
       if (st.settingsOpen || st.newMapOpen || st.savePrompt) return
       if (mod && lower === 'o') {
         e.preventDefault()
@@ -36,6 +42,8 @@ export function useKeyboard() {
         return
       }
       if (isTyping(e.target)) return
+      // the canvas shortcuts don't apply while Home is showing (⌘N still works below)
+      if ((st.homeOpen || st.outlineOpen) && !(mod && lower === 'n')) return
 
       if (mod) {
         if (lower === 'z') {

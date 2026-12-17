@@ -6,9 +6,14 @@ export const STRUCTURES: { id: StructureId; name: string; group: string; hint: s
   { id: 'mindmap', name: 'Mind Map', group: 'Mind Map', hint: 'Balanced left and right' },
   { id: 'logic-right', name: 'Logic Chart', group: 'Logic Chart', hint: 'Flows to the right' },
   { id: 'logic-left', name: 'Logic Chart (Left)', group: 'Logic Chart', hint: 'Flows to the left' },
-  { id: 'tree', name: 'Tree Chart', group: 'Tree Chart', hint: 'Top-down hierarchy' },
+  { id: 'brace', name: 'Brace Map', group: 'Brace Map', hint: 'Parts grouped by braces' },
+  { id: 'tree', name: 'Org Chart', group: 'Org Chart', hint: 'Top-down hierarchy' },
+  { id: 'tree-right', name: 'Tree Chart', group: 'Tree Chart', hint: 'Indented, top to bottom' },
   { id: 'timeline', name: 'Timeline', group: 'Timeline', hint: 'Events along a spine' },
   { id: 'fishbone', name: 'Fishbone', group: 'Fishbone', hint: 'Cause and effect' },
+  { id: 'tree-table', name: 'Tree Table', group: 'Tree Table', hint: 'Branches as nested rows' },
+  { id: 'matrix', name: 'Matrix', group: 'Matrix', hint: 'Topics in rows and columns' },
+  { id: 'grid', name: 'Grid', group: 'Grid', hint: 'Each topic in its own card' },
 ]
 
 const L = '#C9CDD6'

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { useStore } from './store/store'
 import { watchMenu, watchOpenedFiles } from './services/fileActions'
@@ -8,9 +8,11 @@ import { BottomBar } from './ui/BottomBar'
 import { Inspector } from './ui/Inspector'
 import { Outliner } from './ui/Outliner'
 import { PitchMode } from './ui/PitchMode'
+import { appFullscreen, getPitchScreen } from './services/fullscreen'
 import { useKeyboard } from './ui/useKeyboard'
 import { UpdatePrompt } from './ui/UpdatePrompt'
 import { SettingsWindow } from './ui/Settings'
+import { HomeScreen } from './ui/Home'
 import { NewMapWindow, SavePrompt } from './ui/NewMap'
 import { ContextMenu } from './canvas/ContextMenu'
 
@@ -29,6 +31,16 @@ function Shell() {
   const appearance = useStore((s) => s.appearance)
   const inspectorOpen = useStore((s) => s.inspectorOpen)
   const pitchOpen = useStore((s) => s.pitchOpen)
+  const zenOn = useStore((s) => s.zen)
+  const fullPref = useStore((s) => s.prefs.fullscreen)
+  // Pitch and Zen both go full screen; leaving them puts the window back
+  const fullSeen = useRef(false)
+  // when the slides go to another display, this window stays as it is (it becomes the presenter view)
+  const wantFull = fullPref && ((pitchOpen && !getPitchScreen()) || zenOn)
+  useEffect(() => {
+    if (wantFull) fullSeen.current = true
+    if (fullSeen.current) void appFullscreen(wantFull)
+  }, [wantFull])
   const zen = useStore((s) => s.zen)
   const dirty = useStore((s) => s.dirty)
   const title = useStore((s) => s.file.title)
@@ -71,6 +83,7 @@ function Shell() {
       {inspectorOpen && !zen && <Inspector />}
       {pitchOpen && <PitchMode />}
       <UpdatePrompt />
+      <HomeScreen />
       <SettingsWindow />
       <NewMapWindow />
       <SavePrompt />
