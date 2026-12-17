@@ -2,10 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { create } from 'zustand'
 import {
   ChevronsDownUp, ChevronsUpDown, ClipboardPaste, Copy, CornerDownRight, Eraser, Focus, GitBranchPlus, ListPlus, Maximize, PenLine, Play,
-  Plus, Scissors, Spline, SquareDashedBottom, Trash2,
+  ListChecks, Plus, Scissors, SquareCheck, Spline, SquareDashedBottom, Trash2,
 } from 'lucide-react'
 import { useStore, activeSheet } from '../store/store'
 import { mod } from '../ui/controls'
+import { isCheckItem, isDone } from '../model/checklist'
 
 type Ctx = { x: number; y: number } & ({ kind: 'pane'; at: { x: number; y: number } } | { kind: 'node'; id: string })
 export const useCtx = create<{ ctx: Ctx | null }>(() => ({ ctx: null }))
@@ -56,6 +57,10 @@ function entriesFor(ctx: Ctx): Entry[] {
     ...(n.children.length
       ? ([{ label: n.collapsed ? 'Expand branch' : 'Collapse branch', icon: n.collapsed ? <ChevronsUpDown size={14} /> : <ChevronsDownUp size={14} />, keys: `${mod}/`, run: () => st.toggleCollapse(ctx.id) }] as Entry[])
       : []),
+    ...(isCheckItem(sheet.nodes, ctx.id)
+      ? ([{ label: isDone(sheet.nodes, ctx.id) ? 'Mark as not done' : 'Mark as done', icon: <SquareCheck size={14} />, keys: `${mod}↩`, run: () => st.toggleDone(st.selectedIds.length ? st.selectedIds : [ctx.id]) }] as Entry[])
+      : []),
+    { label: n.checklist ? 'Remove checklist' : 'Make checklist', icon: <ListChecks size={14} />, keys: `${mod}L`, run: () => st.setChecklist(st.selectedIds.length ? st.selectedIds : [ctx.id], !n.checklist) },
     { label: 'Reset style', icon: <Eraser size={14} />, run: () => st.resetStyle(st.selectedIds.length ? st.selectedIds : [ctx.id]) },
     'sep',
     { label: many ? 'Delete topics' : 'Delete', icon: <Trash2 size={14} />, keys: '⌫', danger: true, disabled: isMainRoot && !many, run: () => st.deleteSelected() },

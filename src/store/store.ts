@@ -5,6 +5,7 @@ import type {
 } from '../model/types'
 import { blankSheet, defaultSettings, depthOf, descendants, fileForMode, isAncestor, normalizeFile, sampleFile, blankFile, uid } from '../model/defaults'
 import { markerGroupOf } from '../markers/markers'
+import { isCheckItem, isDone } from '../model/checklist'
 import { themeById } from '../model/themes'
 import { getCurrentLayout } from '../layout/current'
 
@@ -109,6 +110,10 @@ interface Actions {
   setBranchLayout: (ids: string[], layout: BranchLayout | undefined) => void
   toggleMarker: (ids: string[], markerId: string) => void
   setSticker: (ids: string[], sticker: string | undefined) => void
+  /** Turn topics into checklists (or back). */
+  setChecklist: (ids: string[], on: boolean) => void
+  /** Tick / untick checklist items. A checklist item that is itself a checklist ticks its whole list. */
+  toggleDone: (ids: string[]) => void
   // overlays
   startRelationship: () => void
   finishRelationship: (to: string) => void
@@ -483,6 +488,34 @@ export const useStore = create<Store>()(
               if (sticker && n.sticker !== sticker) n.sticker = sticker
               else delete n.sticker
             })
+          })
+        },
+
+        setChecklist: (ids, on) => {
+          if (!ids.length) return get().showToast('Select a topic first')
+          mutate((sheet) => {
+            ids.forEach((id) => {
+              const n = sheet.nodes[id]
+              if (!n) return
+              if (on) n.checklist = true
+              else delete n.checklist
+            })
+          })
+        },
+        toggleDone: (ids) => {
+          const sheet0 = activeSheet(get().file)
+          const items = ids.filter((id) => isCheckItem(sheet0.nodes, id))
+          if (!items.length) return
+          const target = !isDone(sheet0.nodes, items[0])
+          mutate((sheet) => {
+            const setAll = (id: string) => {
+              const n = sheet.nodes[id]
+              if (!n) return
+              if (n.checklist && n.children.length) n.children.forEach(setAll)
+              else if (target) n.done = true
+              else delete n.done
+            }
+            items.forEach(setAll)
           })
         },
 

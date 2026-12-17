@@ -147,7 +147,7 @@ const SHORTCUTS: { group: string; items: [string, string][] }[] = [
     items: [
       ['Tab', 'Add subtopic'], ['Enter', 'Add topic after'], ['⇧Enter', 'Add topic before'], [`⇧${mod}Enter`, 'New central topic'],
       ['F2 / Space', 'Edit topic text'], ['Delete', 'Delete topic and its branch'], ['Arrow keys', 'Move between topics'], ['⌥↑ / ⌥↓', 'Reorder among siblings'],
-      [`${mod}C / X / V`, 'Copy, cut, paste branches'], [`${mod}/`, 'Collapse or expand'], [`${mod}B`, 'Bold'], [`${mod}I`, 'Italic'],
+      [`${mod}C / X / V`, 'Copy, cut, paste branches'], [`${mod}/`, 'Collapse or expand'], [`${mod}L`, 'Make checklist'], [`${mod}Enter`, 'Tick checklist item'], [`${mod}B`, 'Bold'], [`${mod}I`, 'Italic'],
     ],
   },
   { group: 'Edit', items: [[`${mod}Z`, 'Undo'], [`⇧${mod}Z`, 'Redo']] },

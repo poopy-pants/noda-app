@@ -7,6 +7,7 @@ import { hierarchy, type HierarchyNode } from 'd3-hierarchy'
 import type { ConnectorId, LineWidthId, NodeItem, ShapeId, Sheet, StructureId } from '../model/types'
 import { FONTS, mix, paletteById, readableOn, themeById, type LevelStyle, type Paint, type Theme } from '../model/themes'
 import { fontString, wrapText } from './measure'
+import { isCheckItem, isDone, progressOf } from '../model/checklist'
 
 export type Dir = 'right' | 'left' | 'down' | 'up'
 
@@ -37,6 +38,12 @@ export interface Box {
   padY: number
   markers: string[]
   sticker?: string
+  /** Set when the parent is a checklist: whether this item is ticked. */
+  check?: boolean
+  /** Set when this topic is a checklist. */
+  progress?: { done: number; total: number }
+  /** Width taken by the checkbox + progress ring + markers in front of the text. */
+  leadW: number
   descendantCount: number
   hasChildren: boolean
   collapsed: boolean
@@ -97,6 +104,9 @@ function resolvePaint(p: Paint, branch: string, canvas: string, amount = 0.22) {
   return p
 }
 
+export const CHECK_W = 22
+export const RING_W = 28
+
 function makeBox(
   node: NodeItem,
   depth: number,
@@ -107,6 +117,7 @@ function makeBox(
   textOverride: string | undefined,
   descendantCount: number,
   widthOverride?: number,
+  checkInfo: { check?: boolean; progress?: { done: number; total: number } } = {},
 ): Box {
   const levelKey = depth === 0 ? 'root' : depth === 1 ? 'main' : 'sub'
   const level: LevelStyle = theme[levelKey]
@@ -122,7 +133,8 @@ function makeBox(
   const fontWeight = st.bold === true ? 700 : st.bold === false ? 400 : level.weight
   const italic = !!st.italic
   const text = textOverride ?? node.text
-  const markersW0 = (node.markers ?? []).length ? (node.markers ?? []).length * 22 + 2 : 0
+  const checkW = (checkInfo.check !== undefined ? CHECK_W : 0) + (checkInfo.progress ? RING_W : 0)
+  const markersW0 = ((node.markers ?? []).length ? (node.markers ?? []).length * 22 + 2 : 0) + checkW
   const pad0 = shape === 'underline' ? 4 : PAD[levelKey][0] + (shape === 'pill' ? 6 : 0)
   // A user-set width ("Length") fixes the topic width and wraps the text inside it
   const fixedW = widthOverride ?? st.width
@@ -136,8 +148,8 @@ function makeBox(
     padY = 5
   }
   if (shape === 'pill') padX += 6
-  const markersW = markers.length ? markers.length * 22 + 2 : 0
-  const textH = Math.max(wrapped.lines.length * lineHeight, markers.length ? 18 : 0)
+  const markersW = (markers.length ? markers.length * 22 + 2 : 0) + checkW
+  const textH = Math.max(wrapped.lines.length * lineHeight, markers.length || checkInfo.check !== undefined ? 18 : 0, checkInfo.progress ? 22 : 0)
   const stickerH = node.sticker ? 46 : 0
   const contentW = fixedW ? fixedW - padX * 2 - 2 : Math.max(wrapped.width + markersW, node.sticker ? 40 : 0, 12)
   const contentH = textH + stickerH
@@ -175,6 +187,9 @@ function makeBox(
     padY,
     markers,
     sticker: node.sticker,
+    check: checkInfo.check,
+    progress: checkInfo.progress,
+    leadW: markersW,
     descendantCount,
     hasChildren: node.children.length > 0,
     collapsed: !!node.collapsed && node.children.length > 0,
@@ -699,7 +714,11 @@ export function computeLayout(sheet: Sheet, opts: LayoutOptions = {}): LayoutRes
       if (node.style?.branchColor) branch = node.style.branchColor
       const draft = opts.draft && opts.draft.kind === 'node' && opts.draft.id === node.id ? opts.draft.text : undefined
       const width = opts.resize && opts.resize.id === node.id ? opts.resize.width : undefined
-      ctx.boxes[node.id] = makeBox(node, d.depth, branch, theme, canvas, family, draft, node.collapsed ? fullCount(node.id) : 0, width)
+      const checkInfo = {
+        check: isCheckItem(sheet.nodes, node.id) ? isDone(sheet.nodes, node.id) : undefined,
+        progress: progressOf(sheet.nodes, node.id) ?? undefined,
+      }
+      ctx.boxes[node.id] = makeBox(node, d.depth, branch, theme, canvas, family, draft, node.collapsed ? fullCount(node.id) : 0, width, checkInfo)
       order.push(node.id)
       ids.push(node.id)
     })

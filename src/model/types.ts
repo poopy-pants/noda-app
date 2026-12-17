@@ -35,6 +35,10 @@ export interface NodeItem {
   layout?: BranchLayout
   markers?: string[]
   sticker?: string
+  /** This topic is a checklist: its subtopics get tick boxes and it shows a progress ring. */
+  checklist?: boolean
+  /** Ticked off (only meaningful when the parent is a checklist). */
+  done?: boolean
 }
 
 export interface Relationship {

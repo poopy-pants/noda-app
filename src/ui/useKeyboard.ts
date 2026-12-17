@@ -76,6 +76,15 @@ export function useKeyboard() {
         } else if (lower === 'f' && e.shiftKey) {
           e.preventDefault()
           st.toggleZen()
+        } else if (key === 'Enter' && !e.shiftKey && st.selectedIds.length) {
+          // tick / untick checklist items
+          e.preventDefault()
+          st.toggleDone(st.selectedIds)
+        } else if (lower === 'l' && !e.shiftKey && st.selectedIds.length) {
+          // make the selected topic a checklist (or back)
+          e.preventDefault()
+          const sheet = activeSheet(st.file)
+          st.setChecklist(st.selectedIds, !sheet.nodes[st.selectedIds[0]]?.checklist)
         } else if (key === 'Enter' && e.shiftKey) {
           e.preventDefault()
           st.addCentralTopic()

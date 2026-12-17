@@ -1,4 +1,6 @@
-import type { Box, LayoutResult } from '../layout/engine'
+import { CHECK_W, RING_W, type Box, type LayoutResult } from '../layout/engine'
+import { readableOn } from '../model/themes'
+import { isCheckItem, isDone, progressOf } from '../model/checklist'
 import type { Sheet } from '../model/types'
 import { markerById, stickerById } from '../markers/markers'
 
@@ -22,8 +24,8 @@ function shapeSvg(b: Box) {
 function contentSvg(b: Box, defs: string[]) {
   const parts: string[] = []
   const stickerH = b.sticker ? 46 : 0
-  const markersW = b.markers.length ? b.markers.length * 22 + 2 : 0
-  const textH = Math.max(b.lines.length * b.lineHeight, b.markers.length ? 18 : 0)
+  const markersW = b.leadW
+  const textH = Math.max(b.lines.length * b.lineHeight, b.markers.length || b.check !== undefined ? 18 : 0, b.progress ? 22 : 0)
   const contentH = textH + stickerH
   const rowW = b.w - b.padX * 2 - 2
   const left = b.x - rowW / 2
@@ -39,10 +41,34 @@ function contentSvg(b: Box, defs: string[]) {
   }
   const rowTop = top + stickerH
   const rowMid = rowTop + textH / 2
+  let lx = left
+  if (b.check !== undefined) {
+    const c = b.textColor
+    parts.push(`<rect x="${lx + 0.8}" y="${rowMid - 7.2}" width="14.4" height="14.4" rx="3.5" fill="${b.check ? c : 'none'}" stroke="${c}" stroke-width="1.6"${b.check ? '' : ' stroke-opacity="0.7"'}/>`)
+    if (b.check) parts.push(`<path d="M${lx + 4.6} ${rowMid + 0.4} L${lx + 7} ${rowMid + 2.8} L${lx + 11.6} ${rowMid - 2.6}" fill="none" stroke="${readableOn(c)}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`)
+    lx += CHECK_W
+  }
+  if (b.progress) {
+    const { done, total } = b.progress
+    const c = b.textColor
+    const cx = lx + 11
+    const r = 8.8
+    const f = total ? done / total : 0
+    if (total && done === total) {
+      parts.push(`<circle cx="${cx}" cy="${rowMid}" r="${r}" fill="${c}" stroke="${c}" stroke-width="2.4"/>`)
+      parts.push(`<path d="M${cx - 4.4} ${rowMid + 0.4} L${cx - 1.3} ${rowMid + 3.5} L${cx + 4.6} ${rowMid - 3.1}" fill="none" stroke="${readableOn(c)}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`)
+    } else {
+      parts.push(`<circle cx="${cx}" cy="${rowMid}" r="${r}" fill="none" stroke="${c}" stroke-opacity="0.25" stroke-width="2.4"/>`)
+      const len = 2 * Math.PI * r
+      if (f > 0) parts.push(`<circle cx="${cx}" cy="${rowMid}" r="${r}" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="${len * f} ${len}" transform="rotate(-90 ${cx} ${rowMid})"/>`)
+      parts.push(`<text x="${cx}" y="${rowMid}" dominant-baseline="central" text-anchor="middle" font-size="7.9" font-weight="700" fill="${c}" font-family="system-ui, sans-serif">${Math.round(f * 100)}</text>`)
+    }
+    lx += RING_W
+  }
   b.markers.forEach((id, i) => {
     const m = markerById(id)
     if (!m) return
-    const cx = left + 9 + i * 22
+    const cx = lx + 9 + i * 22
     parts.push(`<circle cx="${cx}" cy="${rowMid}" r="9" fill="${m.color}"/>`)
     const glyph = m.glyph ?? (m.progress !== undefined ? `${m.progress}` : '')
     if (m.progress !== undefined) {
@@ -62,11 +88,11 @@ function contentSvg(b: Box, defs: string[]) {
   const anchor = b.align === 'left' ? 'start' : b.align === 'right' ? 'end' : 'middle'
   const tx = b.align === 'left' ? textLeft : b.align === 'right' ? textLeft + textW : textLeft + textW / 2
   const textTop = rowMid - (b.lines.length * b.lineHeight) / 2
-  const deco = [b.strike && 'line-through', b.underline && 'underline'].filter(Boolean).join(' ')
+  const deco = [(b.strike || b.check) && 'line-through', b.underline && 'underline'].filter(Boolean).join(' ')
   b.lines.forEach((line, i) => {
     const y = textTop + i * b.lineHeight + b.lineHeight / 2
     parts.push(
-      `<text x="${tx}" y="${y}" dominant-baseline="central" text-anchor="${anchor}" fill="${b.textColor}" font-size="${b.fontSize}" font-weight="${b.fontWeight}"${b.italic ? ' font-style="italic"' : ''}${deco ? ` text-decoration="${deco}"` : ''} font-family="${esc(b.fontFamily)}" xml:space="preserve">${esc(line)}</text>`,
+      `<text x="${tx}" y="${y}" dominant-baseline="central" text-anchor="${anchor}" fill="${b.textColor}" font-size="${b.fontSize}" font-weight="${b.fontWeight}"${b.italic ? ' font-style="italic"' : ''}${deco ? ` text-decoration="${deco}"` : ''} font-family="${esc(b.fontFamily)}"${b.check && b.fill === 'transparent' ? ' opacity="0.55"' : ''} xml:space="preserve">${esc(line)}</text>`,
     )
   })
   return parts.join('')
@@ -143,14 +169,21 @@ export function sheetToMarkdown(sheet: Sheet): string {
   }
   const out: string[] = []
   const root = sheet.nodes[sheet.rootId]
-  const oneLine = (t: string) => t.replace(/\s*\n\s*/g, ' ')
-  out.push(`# ${oneLine(root.text)}`, '')
+  const oneLine0 = (t: string) => t.replace(/\s*\n\s*/g, ' ')
+  const tag = (id: string) => {
+    const p = progressOf(sheet.nodes, id)
+    return p ? ` (${p.done}/${p.total})` : ''
+  }
+  const oneLine = (t: string) => oneLine0(t)
+  out.push(`# ${oneLine(root.text)}${tag(root.id)}`, '')
   for (const mid of root.children) {
     const m = sheet.nodes[mid]
-    out.push(`## ${oneLine(m.text)}`, '')
+    const box = isCheckItem(sheet.nodes, mid) ? (isDone(sheet.nodes, mid) ? '☑ ' : '☐ ') : ''
+    out.push(`## ${box}${oneLine(m.text)}${tag(mid)}`, '')
     const walk = (id: string, depth: number) => {
       const n = sheet.nodes[id]
-      out.push(`${'  '.repeat(depth)}- ${oneLine(n.text)}`)
+      const box = isCheckItem(sheet.nodes, id) ? (isDone(sheet.nodes, id) ? '[x] ' : '[ ] ') : ''
+      out.push(`${'  '.repeat(depth)}- ${box}${oneLine(n.text)}${tag(id)}`)
       n.children.forEach((c) => walk(c, depth + 1))
     }
     m.children.forEach((c) => walk(c, 0))

@@ -1,8 +1,8 @@
 import { memo, useLayoutEffect, useRef } from 'react'
 import { Handle, Position, useReactFlow, type NodeProps } from '@xyflow/react'
-import { GitBranchPlus, ListPlus, Spline, Braces, Smile, Trash2, Plus } from 'lucide-react'
-import type { Box, Dir } from '../layout/engine'
-import { useStore } from '../store/store'
+import { GitBranchPlus, ListPlus, Spline, Braces, Smile, Trash2, Plus, ListChecks } from 'lucide-react'
+import { CHECK_W, RING_W, type Box, type Dir } from '../layout/engine'
+import { useStore, activeSheet } from '../store/store'
 import { MarkerIcon, StickerArt } from '../markers/markers'
 import { readableOn } from '../model/themes'
 
@@ -166,6 +166,17 @@ function ActionBar({ id, isRoot, isMainRoot }: { id: string; isRoot: boolean; is
       )}
       <button
         className={btn}
+        title="Checklist (⌘L)"
+        data-testid="checklist-btn"
+        onClick={() => {
+          const n = activeSheet(s().file).nodes[id]
+          s().setChecklist([id], !n?.checklist)
+        }}
+      >
+        <ListChecks size={15} />
+      </button>
+      <button
+        className={btn}
         title="Markers & stickers"
         onClick={() => s().setUI({ panel: 'markers', inspectorOpen: true })}
       >
@@ -224,9 +235,102 @@ function ResizeHandle({ box }: { box: Box }) {
   )
 }
 
+/** Tick box for an item of a checklist. */
+function CheckBox({ box, interactive }: { box: Box; interactive?: boolean }) {
+  const done = !!box.check
+  const c = box.textColor
+  return (
+    <button
+      type="button"
+      className={`nodrag nopan flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] transition-colors ${interactive ? 'hover:scale-110' : ''}`}
+      style={{ border: `1.6px solid ${c}`, background: done ? c : 'transparent', opacity: done ? 1 : 0.7, marginRight: CHECK_W - 16 }}
+      title={done ? 'Mark as not done (⌘↩)' : 'Mark as done (⌘↩)'}
+      data-testid="check-box"
+      tabIndex={-1}
+      onMouseDown={(e) => interactive && e.stopPropagation()}
+      onDoubleClick={(e) => interactive && e.stopPropagation()}
+      onClick={(e) => {
+        if (!interactive) return
+        e.stopPropagation()
+        useStore.getState().toggleDone([box.id])
+      }}
+    >
+      {done && (
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+          <path d="M1.8 5.2 4 7.3 8.3 2.6" fill="none" stroke={readableOn(c)} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )}
+    </button>
+  )
+}
+
+/** Progress ring for a checklist topic. */
+export function ProgressRing({ done, total, color, size = 22 }: { done: number; total: number; color: string; size?: number }) {
+  const r = size / 2 - 2.2
+  const len = 2 * Math.PI * r
+  const f = total ? done / total : 0
+  const full = total > 0 && done === total
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="shrink-0" data-testid="progress-ring" aria-label={`${done} of ${total} done`}>
+      <title>{`${done} of ${total} done`}</title>
+      <circle cx={size / 2} cy={size / 2} r={r} fill={full ? color : 'none'} stroke={color} strokeOpacity={full ? 1 : 0.25} strokeWidth={2.4} />
+      {!full && f > 0 && (
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={color}
+          strokeWidth={2.4}
+          strokeLinecap="round"
+          strokeDasharray={`${len * f} ${len}`}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          style={{ transition: 'stroke-dasharray 300ms ease' }}
+        />
+      )}
+      {full ? (
+        <path
+          d={`M${size * 0.3} ${size * 0.52} L${size * 0.44} ${size * 0.66} L${size * 0.71} ${size * 0.36}`}
+          fill="none"
+          stroke={readableOn(color)}
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : (
+        <text x="50%" y="50%" dy="0.35em" textAnchor="middle" fontSize={size * 0.36} fontWeight={700} fill={color} style={{ fontFamily: 'system-ui, sans-serif' }}>
+          {total ? Math.round(f * 100) : 0}
+        </text>
+      )}
+    </svg>
+  )
+}
+
+/** Everything in front of the text: tick box, progress ring, markers. */
+function Lead({ box, interactive }: { box: Box; interactive?: boolean }) {
+  if (!box.leadW) return null
+  return (
+    <div className="flex shrink-0 items-center" style={{ width: box.leadW }}>
+      {box.check !== undefined && <CheckBox box={box} interactive={interactive} />}
+      {box.progress && (
+        <span className="flex shrink-0" style={{ marginRight: RING_W - 22 }}>
+          <ProgressRing done={box.progress.done} total={box.progress.total} color={box.textColor} />
+        </span>
+      )}
+      {box.markers.length > 0 && (
+        <div className="flex shrink-0 items-center gap-1">
+          {box.markers.map((m) => (
+            <MarkerIcon key={m} id={m} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** What follows the pointer while a topic is being dragged. */
 export function NodePreview({ box, hiddenCount }: { box: Box; hiddenCount: number }) {
-  const markersW = box.markers.length ? box.markers.length * 22 + 2 : 0
+  const markersW = box.leadW
   return (
     <div className="relative" style={{ width: box.w, height: box.h, filter: 'drop-shadow(0 8px 18px rgba(0,0,0,.22))' }}>
       <ShapeBackground box={box} selected={false} selColor="" />
@@ -237,13 +341,7 @@ export function NodePreview({ box, hiddenCount }: { box: Box; hiddenCount: numbe
           </div>
         )}
         <div className="flex items-center" style={{ width: box.w - box.padX * 2 - 2 }}>
-          {box.markers.length > 0 && (
-            <div className="flex shrink-0 items-center gap-1" style={{ width: markersW }}>
-              {box.markers.map((m) => (
-                <MarkerIcon key={m} id={m} />
-              ))}
-            </div>
-          )}
+          <Lead box={box} />
           <div
             style={{
               width: box.w - box.padX * 2 - 2 - markersW,
@@ -280,7 +378,7 @@ function TopicNodeImpl({ data }: NodeProps) {
   const addChild = useStore((s) => s.addChild)
   const addSibling = useStore((s) => s.addSibling)
   const stickerH = box.sticker ? 46 : 0
-  const markersW = box.markers.length ? box.markers.length * 22 + 2 : 0
+  const markersW = box.leadW
   const textW = box.w - box.padX * 2 - 2 - markersW
 
   const side = box.badgeSide
@@ -322,13 +420,7 @@ function TopicNodeImpl({ data }: NodeProps) {
           </div>
         )}
         <div className="flex items-center" style={{ width: box.w - box.padX * 2 - 2 }}>
-          {box.markers.length > 0 && (
-            <div className="flex shrink-0 items-center gap-1" style={{ width: markersW }}>
-              {box.markers.map((m) => (
-                <MarkerIcon key={m} id={m} />
-              ))}
-            </div>
-          )}
+          <Lead box={box} interactive />
           <div
             className="relative"
             style={{
@@ -336,7 +428,9 @@ function TopicNodeImpl({ data }: NodeProps) {
               height: box.lines.length * box.lineHeight,
               font: `${box.italic ? 'italic ' : ''}${box.fontWeight} ${box.fontSize}px/${box.lineHeight}px ${box.fontFamily}`,
               textAlign: box.align,
-              textDecoration: [box.strike && 'line-through', box.underline && 'underline'].filter(Boolean).join(' ') || undefined,
+              textDecoration: [(box.strike || box.check) && 'line-through', box.underline && 'underline'].filter(Boolean).join(' ') || undefined,
+              opacity: box.check && !editing && box.fill === 'transparent' ? 0.55 : 1,
+              transition: 'opacity 160ms',
             }}
           >
             {editing ? (

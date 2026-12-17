@@ -24,6 +24,7 @@
 - **Five ways to see your ideas.** Mind Map, Logic Chart, Tree Chart, Timeline and Fishbone. Switch any time.
 - **Make it yours.** Colour themes, light and dark mode, markers and stickers.
 - **Present straight from your map.** Pitch mode turns your branches into slides.
+- **Checklists.** Turn any topic into a checklist, tick its subtopics off and watch the progress ring fill up.
 - **Share it your way.** Export to PNG, SVG or Markdown.
 - **Always up to date.** Noda checks for new versions when it opens and updates itself in one click.
 
@@ -76,6 +77,8 @@ and reopens with your map exactly where you left it. You can also check any time
 | Double-click empty canvas, ⇧⌘Enter | New central topic |
 | Right-click | Menu for the canvas or a topic (can be set to add a central topic instead, in Settings) |
 | Cmd/Ctrl+N | New map |
+| Cmd/Ctrl+L | Turn a topic into a checklist |
+| Cmd/Ctrl+Enter | Tick a checklist item off |
 | Cmd/Ctrl+, | Settings |
 | Delete / Backspace | Delete topic and its branch (the central topic is protected) |
 | Arrow keys | Move between topics · Alt+↑/↓ reorders siblings |
