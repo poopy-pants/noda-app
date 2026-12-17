@@ -7,6 +7,35 @@ import { exportMap, newMap, openMap, saveMap } from '../services/fileActions'
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)
 
+/**
+ * Pasting: the browser's own paste event carries the clipboard text without asking, so that's used
+ * when it arrives. If it doesn't (nothing editable has focus), read the clipboard directly instead.
+ */
+let pasteWaiting = false
+export function pasteSoon() {
+  pasteWaiting = true
+  window.setTimeout(async () => {
+    if (!pasteWaiting) return
+    pasteWaiting = false
+    let text = ''
+    try {
+      text = (await navigator.clipboard?.readText()) ?? ''
+    } catch {
+      /* no access: fall back to topics copied in Noda */
+    }
+    useStore.getState().pasteFrom(text)
+  }, 60)
+}
+if (typeof document !== 'undefined')
+  document.addEventListener('paste', (e) => {
+    if (isTyping(e.target)) return
+    const st = useStore.getState()
+    if (st.editing || st.pitchOpen || st.settingsOpen || st.newMapOpen || st.homeOpen || st.outlineOpen) return
+    e.preventDefault()
+    pasteWaiting = false
+    st.pasteFrom(e.clipboardData?.getData('text/plain') ?? '')
+  })
+
 /** CmdOrCtrl keyboard model: metaKey on macOS, ctrlKey on Windows/Linux. */
 export function useKeyboard() {
   const rf = useReactFlow()
@@ -55,7 +84,7 @@ export function useKeyboard() {
           redo()
         } else if (lower === 'c') st.copySelection()
         else if (lower === 'x') st.cutSelection()
-        else if (lower === 'v') st.paste()
+        else if (lower === 'v') pasteSoon()
         else if (key === '=' || key === '+') {
           e.preventDefault()
           rf.zoomIn({ duration: 150 })

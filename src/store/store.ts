@@ -146,6 +146,9 @@ interface Actions {
   copySelection: () => void
   cutSelection: () => void
   paste: () => void
+  /** Paste from the system clipboard: topics copied in Noda come back as they were; any other text
+   *  becomes one topic per line. */
+  pasteFrom: (text: string) => void
   // map settings
   updateSettings: (patch: Partial<MapSettings>, key?: string) => void
   applyTheme: (themeId: string) => void
@@ -208,7 +211,8 @@ function loadPrefs(): { appearance: Appearance; inspectorOpen: boolean; prefs: P
 const withRecent = (list: string[], path: string) => [path, ...list.filter((p) => p !== path)].slice(0, 10)
 const systemDark = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-color-scheme: dark)').matches
 
-let clipboard: { nodes: NodeItem[]; roots: string[] } | null = null
+let clipboard: { nodes: NodeItem[]; roots: string[]; text: string } | null = null
+const sameText = (a: string, b: string) => a.replace(/\r\n?/g, '\n').trim() === b.replace(/\r\n?/g, '\n').trim()
 
 const prefs = loadPrefs()
 const initial = loadInitial(prefs.prefs.reopenLast)
@@ -699,12 +703,37 @@ export const useStore = create<Store>()(
           if (!roots.length) return
           const nodes: NodeItem[] = []
           roots.forEach((r) => [r, ...descendants(sheet, r)].forEach((id) => nodes.push(structuredClone(sheet.nodes[id]))))
-          clipboard = { nodes, roots }
+          // also put the topics' text on the system clipboard, so they can be pasted into other apps;
+          // pasting that same text back here brings the topics back with their styles
+          const outline = (id: string, depth: number): string[] => [
+            `${'\t'.repeat(depth)}${sheet.nodes[id].text.replace(/\s*\n\s*/g, ' ')}`,
+            ...sheet.nodes[id].children.flatMap((c) => outline(c, depth + 1)),
+          ]
+          const text = roots.flatMap((r) => outline(r, 0)).join('\n')
+          clipboard = { nodes, roots, text }
+          void navigator.clipboard?.writeText(text).catch(() => {})
           get().showToast(`Copied ${roots.length} topic${roots.length > 1 ? 's' : ''}`)
         },
         cutSelection: () => {
           get().copySelection()
           get().deleteSelected()
+        },
+        pasteFrom: (text) => {
+          if (!text.trim() || (clipboard && sameText(text, clipboard.text))) return get().paste()
+          const lines = text.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean)
+          if (!lines.length) return
+          const target = get().selectedIds[0] ?? activeSheet(get().file).rootId
+          const ids = lines.map(() => uid())
+          mutate((sheet) => {
+            const t = sheet.nodes[target] ?? sheet.nodes[sheet.rootId]
+            lines.forEach((line, i) => {
+              sheet.nodes[ids[i]] = { id: ids[i], text: line, parentId: t.id, children: [] }
+            })
+            t.children.push(...ids)
+            t.collapsed = false
+          })
+          set({ selectedIds: ids, extraSel: null })
+          if (lines.length > 1) get().showToast(`Pasted ${lines.length} topics`)
         },
         paste: () => {
           if (!clipboard) return

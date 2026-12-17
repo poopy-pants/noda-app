@@ -21,6 +21,34 @@ fn take_opened_files(pending: tauri::State<Pending>) -> Vec<String> {
     std::mem::take(&mut *pending.0.lock().unwrap())
 }
 
+/// Restart after an update. On macOS, reopen the app bundle through Launch Services once this
+/// copy has quit, the same way the Dock or Finder would. Restarting the program file directly makes
+/// the Dock treat the new copy as a different app and show a second Noda icon.
+#[tauri::command]
+fn relaunch_app(app: tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(exe) = std::env::current_exe() {
+            // .../Noda.app/Contents/MacOS/noda -> .../Noda.app
+            if let Some(bundle) = exe.ancestors().nth(3) {
+                if bundle.extension().map(|e| e == "app").unwrap_or(false) {
+                    let spawned = std::process::Command::new("/bin/sh")
+                        .arg("-c")
+                        .arg(r#"while kill -0 "$0" 2>/dev/null; do sleep 0.2; done; open "$1""#)
+                        .arg(std::process::id().to_string())
+                        .arg(bundle)
+                        .spawn();
+                    if spawned.is_ok() {
+                        app.exit(0);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+    app.restart();
+}
+
 /// The Mac menu bar: the usual app, Edit, View and Window menus, plus a File menu whose
 /// choices are sent to the window as a "menu" event (the window does the work).
 /// Built on every platform so it is checked everywhere, but only set on macOS.
@@ -83,7 +111,7 @@ pub fn run() {
         .manage(Pending(Mutex::new(from_args)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .invoke_handler(tauri::generate_handler![take_opened_files])
+        .invoke_handler(tauri::generate_handler![take_opened_files, relaunch_app])
         .setup(|_app| {
             #[cfg(target_os = "macos")]
             {

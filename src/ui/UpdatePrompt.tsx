@@ -85,8 +85,14 @@ export function UpdatePrompt() {
       })
       setPhase({ kind: 'restarting' })
       flushAutosave() // the open map comes back exactly as it was after the restart
-      const { relaunch } = await import('@tauri-apps/plugin-process')
-      await relaunch()
+      // reopen through macOS so the Dock keeps its one Noda icon; fall back to a plain restart
+      try {
+        const { invoke } = await import('@tauri-apps/api/core')
+        await invoke('relaunch_app')
+      } catch {
+        const { relaunch } = await import('@tauri-apps/plugin-process')
+        await relaunch()
+      }
     } catch (err) {
       setPhase({ kind: 'error', message: err instanceof Error ? err.message : String(err) })
     }
@@ -122,7 +128,7 @@ export function UpdatePrompt() {
   const notes = u?.body?.trim()
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 backdrop-blur-[2px]" data-testid="update-prompt">
+    <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/35 backdrop-blur-[2px]" data-testid="update-prompt">
       <div
         role="dialog"
         aria-modal="true"

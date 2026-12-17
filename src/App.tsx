@@ -20,7 +20,7 @@ function Toast() {
   const toast = useStore((s) => s.toast)
   if (!toast) return null
   return (
-    <div className="pop-in pointer-events-none absolute bottom-20 left-1/2 z-30 -translate-x-1/2 rounded-lg bg-[#1F2430]/92 px-3.5 py-2 text-[13px] text-white shadow-ui" role="status">
+    <div className="pop-in pointer-events-none fixed bottom-20 left-1/2 z-[95] -translate-x-1/2 rounded-lg bg-[#1F2430]/92 px-3.5 py-2 text-[13px] text-white shadow-ui" role="status">
       {toast}
     </div>
   )
@@ -78,13 +78,13 @@ function Shell() {
             <BottomBar />
           </>
         )}
-        <Toast />
       </main>
       {inspectorOpen && !zen && <Inspector />}
       {pitchOpen && <PitchMode />}
       <UpdatePrompt />
       <HomeScreen />
       <SettingsWindow />
+      <Toast />
       <NewMapWindow />
       <SavePrompt />
       <ContextMenu />

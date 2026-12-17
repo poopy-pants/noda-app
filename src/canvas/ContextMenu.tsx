@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { useStore, activeSheet } from '../store/store'
 import { mod } from '../ui/controls'
+import { pasteSoon } from '../ui/useKeyboard'
 import { isCheckItem, isDone } from '../model/checklist'
 
 type Ctx = { x: number; y: number } & ({ kind: 'pane'; at: { x: number; y: number } } | { kind: 'node'; id: string })
@@ -32,7 +33,7 @@ function entriesFor(ctx: Ctx): Entry[] {
     const anyCollapsed = Object.values(activeSheet(st.file).nodes).some((n) => n.collapsed)
     return [
       { label: 'New central topic here', icon: <Plus size={14} />, keys: `⇧${mod}↩`, run: () => st.addCentralTopic(ctx.at) },
-      { label: 'Paste', icon: <ClipboardPaste size={14} />, keys: `${mod}V`, run: () => st.paste() },
+      { label: 'Paste', icon: <ClipboardPaste size={14} />, keys: `${mod}V`, run: () => pasteSoon() },
       'sep',
       { label: 'Fit map to screen', icon: <Focus size={14} />, keys: `${mod}0`, run: () => st.requestFit() },
       anyCollapsed
@@ -61,7 +62,7 @@ function entriesFor(ctx: Ctx): Entry[] {
     'sep',
     { label: 'Copy', icon: <Copy size={14} />, keys: `${mod}C`, run: () => st.copySelection() },
     { label: 'Cut', icon: <Scissors size={14} />, keys: `${mod}X`, disabled: isMainRoot, run: () => st.cutSelection() },
-    { label: 'Paste into', icon: <ClipboardPaste size={14} />, keys: `${mod}V`, run: () => st.paste() },
+    { label: 'Paste into', icon: <ClipboardPaste size={14} />, keys: `${mod}V`, run: () => pasteSoon() },
     'sep',
     { label: 'Relationship', icon: <Spline size={14} />, disabled: many, run: () => st.startRelationship() },
     { label: 'Summary', icon: <SquareDashedBottom size={14} />, disabled: isRoot, run: () => st.addSummary() },

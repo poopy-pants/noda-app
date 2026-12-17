@@ -11,17 +11,21 @@ export function isDone(nodes: Nodes, id: string, seen = new Set<string>()): bool
   return !!n.done
 }
 
-/** Progress of a checklist topic over its direct subtopics. */
+/** Progress of a checklist topic over its direct subtopics. Only a checklist with subtopics has one. */
 export function progressOf(nodes: Nodes, id: string): { done: number; total: number } | null {
   const n = nodes[id]
-  if (!n?.checklist) return null
+  if (!n?.checklist || !n.children.length) return null
   const total = n.children.length
   const done = n.children.filter((c) => isDone(nodes, c)).length
   return { done, total }
 }
 
-/** Is this topic a tick-able item (its parent is a checklist)? */
+/** Is this topic a tick-able item? Either its parent is a checklist, or it's a checklist with
+ *  nothing under it yet, which is just a single tick box of its own. */
 export function isCheckItem(nodes: Nodes, id: string): boolean {
-  const p = nodes[id]?.parentId
+  const n = nodes[id]
+  if (!n) return false
+  if (n.checklist && !n.children.length) return true
+  const p = n.parentId
   return !!(p && nodes[p]?.checklist)
 }
