@@ -137,9 +137,11 @@ The public half of the key (`keys/noda-updater.key.pub`) goes in `src-tauri/taur
 
 ### Icons
 
-App icons are generated from `src-tauri/icons/source/noda-icon-mac.png` with `npx tauri icon`. The original artwork is
-`src-tauri/icons/source/noda-artwork.jpeg`. The in-app icons (`public/favicon.png`, `public/noda-icon.png`) and the
-README image (`docs/noda-icon.png`) are made from the same artwork.
+The drawings are `src-tauri/icons/source/noda-blue.svg` (the app's icon) and `noda-light.svg` (the other choice in
+Settings → General → App icon, kept as `src-tauri/icons/choices/light.png`). The app icons, the in-app icons
+(`public/favicon.png`, `public/noda-icon.png`, `public/noda-icon-light.png`) and the README image (`docs/noda-icon.png`)
+are made from them. At 32 px and smaller the eyes are bigger and plainer, so running `npx tauri icon` again on
+`source/noda-icon-mac.png` would lose that.
 
 On the desktop, Open/Save/Export use native file dialogs and save maps as `.noda` files (JSON inside; older `.json` maps still open) and export `.md`, `.png` and `.svg` files directly
 (permissions are in `src-tauri/capabilities/default.json`).
@@ -152,3 +154,7 @@ On the desktop, Open/Save/Export use native file dialogs and save maps as `.noda
 - `src/canvas` – React Flow canvas, topic and connector rendering
 - `src/ui` – toolbar, inspector (Style / Pitch / Map, markers & stickers), outline, Pitch mode
 - `src/services` – `fileService.ts` (Tauri dialog/fs with browser fallback) and exporters (PNG, SVG, Markdown)
+
+## License
+
+MIT. Free to use, change and share. See [LICENSE](LICENSE).

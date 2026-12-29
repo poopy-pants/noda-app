@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, X } from 'lucide-react'
-import { flushAutosave, useStore } from '../store/store'
+import { ICON_PICTURES, flushAutosave, useStore } from '../store/store'
 
 /**
  * When the desktop app opens, ask GitHub (poopy-pants/noda-app releases) whether a newer Noda exists.
@@ -24,6 +24,7 @@ const CHECK_EVENT = 'noda:check-updates'
 export const checkForUpdatesNow = () => window.dispatchEvent(new Event(CHECK_EVENT))
 
 export function UpdatePrompt() {
+  const icon = useStore((s) => s.prefs.icon)
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const update = useRef<NonNullable<UpdateHandle> | null>(null)
 
@@ -145,7 +146,7 @@ export function UpdatePrompt() {
           </button>
         )}
         <div className="flex items-center gap-3">
-          <img src="./noda-icon.png" alt="" className="h-12 w-12 shrink-0" />
+          <img src={ICON_PICTURES[icon]} alt="" className="h-12 w-12 shrink-0" />
           <div className="min-w-0">
             <h2 id="update-title" className="text-[15px] font-semibold leading-tight">
               {phase.kind === 'error' ? 'The update didn’t finish' : 'A new version of Noda is ready'}

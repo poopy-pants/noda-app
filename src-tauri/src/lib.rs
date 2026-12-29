@@ -49,6 +49,46 @@ fn relaunch_app(app: tauri::AppHandle) {
     app.restart();
 }
 
+/// Noda's icon in the Dock or the taskbar while it's open. Any name but "light" puts back the one it came with.
+#[tauri::command]
+fn set_icon(app: tauri::AppHandle, icon: String) -> Result<(), String> {
+    let light = icon == "light";
+    #[cfg(target_os = "macos")]
+    {
+        app.run_on_main_thread(move || {
+            use objc2::{AllocAnyThread, MainThreadMarker};
+            use objc2_app_kit::{NSApplication, NSImage};
+            use objc2_foundation::NSData;
+            let Some(main) = MainThreadMarker::new() else { return };
+            let image = if light {
+                NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(include_bytes!("../icons/choices/light.png")))
+            } else if cfg!(debug_assertions) {
+                // a test copy isn't a proper app, so it has no icon of its own to go back to: macOS would show a plain block
+                #[cfg(debug_assertions)]
+                let blue = NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(include_bytes!("../icons/source/noda-icon-mac.png")));
+                #[cfg(not(debug_assertions))]
+                let blue = None;
+                blue
+            } else {
+                None
+            };
+            unsafe { NSApplication::sharedApplication(main).setApplicationIconImage(image.as_deref()) };
+        })
+        .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        use tauri::Manager;
+        let image = if light { Some(tauri::include_image!("icons/choices/light.png")) } else { app.default_window_icon().cloned() };
+        if let Some(image) = image {
+            for w in app.webview_windows().values() {
+                w.set_icon(image.clone()).map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// The Mac menu bar: the usual app, Edit, View and Window menus, plus a File menu whose
 /// choices are sent to the window as a "menu" event (the window does the work).
 /// Built on every platform so it is checked everywhere, but only set on macOS.
@@ -111,7 +151,7 @@ pub fn run() {
         .manage(Pending(Mutex::new(from_args)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
-        .invoke_handler(tauri::generate_handler![take_opened_files, relaunch_app])
+        .invoke_handler(tauri::generate_handler![take_opened_files, relaunch_app, set_icon])
         .setup(|_app| {
             #[cfg(target_os = "macos")]
             {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Clock, FolderOpen, Home as HomeIcon, Plus, Search, Settings, X } from 'lucide-react'
-import { useStore, activeSheet } from '../store/store'
+import { ICON_PICTURES, useStore, activeSheet } from '../store/store'
 import { newMap, openMap, openMapAt, stripMapExt } from '../services/fileActions'
 import { baseName, isTauri } from '../services/fileService'
 import { computeLayout } from '../layout/engine'
@@ -50,6 +50,7 @@ const card =
 /** Home: your recent maps at a glance, plus new and open. */
 export function HomeScreen() {
   const open = useStore((s) => s.homeOpen)
+  const icon = useStore((s) => s.prefs.icon)
   const recent = useStore((s) => s.recent)
   const filePath = useStore((s) => s.filePath)
   const file = useStore((s) => s.file)
@@ -85,7 +86,7 @@ export function HomeScreen() {
     <div className="fixed inset-0 z-[85] flex bg-ui-bg" data-testid="home">
       <aside className="flex w-[240px] shrink-0 flex-col border-r border-ui-border bg-ui-panel px-3 pb-4 pt-14" data-tauri-drag-region>
         <div className="mb-5 flex items-center gap-2.5 px-2">
-          <img src="/noda-icon.png" alt="" className="h-8 w-8" />
+          <img src={ICON_PICTURES[icon]} alt="" className="h-8 w-8" />
           <span className="text-[15px] font-semibold text-ui-text">Noda</span>
         </div>
         <button

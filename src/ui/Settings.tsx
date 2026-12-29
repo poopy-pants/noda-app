@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Heart, Info, Keyboard, MonitorPlay, PenLine, Search, Settings as Gear, X } from 'lucide-react'
-import { useStore, type Prefs } from '../store/store'
+import { ICON_PICTURES, useStore, type Prefs } from '../store/store'
 import { Select, Toggle, mod } from './controls'
 import { checkForUpdatesNow, isDesktop } from './UpdatePrompt'
+import { macDesktop } from './TopBar'
 
 type Tab = 'general' | 'editor' | 'pitch' | 'shortcuts' | 'about'
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
@@ -28,6 +29,11 @@ function Item({ label, hint, children }: { label: string; hint?: string; childre
     </div>
   )
 }
+const ICONS: { id: Prefs['icon']; label: string }[] = [
+  { id: 'blue', label: 'Blue' },
+  { id: 'light', label: 'Light' },
+]
+
 const Heading = ({ children }: { children: ReactNode }) => <div className="mb-2 mt-5 px-1 text-[12.5px] font-semibold text-ui-muted first:mt-0">{children}</div>
 
 function General({ p, set }: { p: Prefs; set: (x: Partial<Prefs>) => void }) {
@@ -41,6 +47,16 @@ function General({ p, set }: { p: Prefs; set: (x: Partial<Prefs>) => void }) {
       <Card>
         <Item label="Appearance">
           <Select value={p.appearanceMode} className="w-40" options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'Follow system' }]} onChange={(v) => set({ appearanceMode: v })} />
+        </Item>
+        <Item label="App icon" hint={isDesktop ? `In the ${macDesktop ? 'Dock' : 'taskbar'} while Noda is open. Closed, it's blue.` : 'Only in the desktop app.'}>
+          <div className="flex gap-3" role="group" aria-label="App icon">
+            {ICONS.map((i) => (
+              <button key={i.id} onClick={() => set({ icon: i.id })} aria-pressed={p.icon === i.id} data-app-icon={i.id} className="flex flex-col items-center gap-1.5">
+                <img src={ICON_PICTURES[i.id]} alt="" draggable={false} className={`h-12 w-12 rounded-[11px] ${p.icon === i.id ? 'ring-2 ring-accent ring-offset-2 ring-offset-ui-panel' : ''}`} />
+                <span className={`text-[12px] ${p.icon === i.id ? 'font-semibold text-ui-text' : 'text-ui-muted'}`}>{i.label}</span>
+              </button>
+            ))}
+          </div>
         </Item>
         <Item label="Reopen where you left off" hint="Start with the map you had open last time. Off: start with a blank map.">
           <Toggle checked={p.reopenLast} onChange={(v) => set({ reopenLast: v })} />
@@ -194,6 +210,7 @@ function Shortcuts() {
 }
 
 function About() {
+  const icon = useStore((s) => s.prefs.icon)
   const [version, setVersion] = useState<string | null>(null)
   useEffect(() => {
     if (!isDesktop) return
@@ -201,7 +218,7 @@ function About() {
   }, [])
   return (
     <div className="flex min-h-full flex-col items-center justify-center pb-4 text-center">
-      <img src="/noda-icon.png" alt="" className="h-20 w-20" />
+      <img src={ICON_PICTURES[icon]} alt="" className="h-20 w-20" />
       <div className="mt-3 text-[20px] font-bold text-ui-text">Noda</div>
       <div className="text-[13px] text-ui-muted">{version ? `Version ${version}` : 'Web version'}</div>
       <p className="mt-4 max-w-sm text-[13px] leading-relaxed text-ui-muted">

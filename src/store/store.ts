@@ -29,6 +29,8 @@ export interface Prefs {
   pitchDelivery: 'one' | 'breadth' | 'all'
   /** Pitch and Zen mode take over the whole screen. */
   fullscreen: boolean
+  /** The app's icon while it's open. Blue is the one it is installed with. */
+  icon: 'blue' | 'light'
 }
 export const DEFAULT_PREFS: Prefs = {
   appearanceMode: 'light',
@@ -44,7 +46,10 @@ export const DEFAULT_PREFS: Prefs = {
   pitchAspect: 'auto',
   pitchDelivery: 'one',
   fullscreen: true,
+  icon: 'blue',
 }
+/** The picture of each app icon, for inside the window. */
+export const ICON_PICTURES: Record<Prefs['icon'], string> = { blue: './noda-icon.png', light: './noda-icon-light.png' }
 export type PanelKind = 'format' | 'markers'
 
 export interface EditState {

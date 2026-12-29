@@ -10,7 +10,7 @@ import { Outliner } from './ui/Outliner'
 import { PitchMode } from './ui/PitchMode'
 import { appFullscreen, getPitchScreen } from './services/fullscreen'
 import { useKeyboard } from './ui/useKeyboard'
-import { UpdatePrompt } from './ui/UpdatePrompt'
+import { UpdatePrompt, isDesktop } from './ui/UpdatePrompt'
 import { SettingsWindow } from './ui/Settings'
 import { HomeScreen } from './ui/Home'
 import { NewMapWindow, SavePrompt } from './ui/NewMap'
@@ -49,6 +49,14 @@ function Shell() {
     void watchOpenedFiles()
     void watchMenu()
   }, [])
+  // the icon chosen in Settings lasts while Noda is open, so it is put on again at every start
+  const icon = useStore((s) => s.prefs.icon)
+  const iconWorn = useRef<string>('blue')
+  useEffect(() => {
+    if (!isDesktop || icon === iconWorn.current) return
+    iconWorn.current = icon
+    import('@tauri-apps/api/core').then((m) => m.invoke('set_icon', { icon })).catch(() => {})
+  }, [icon])
   useEffect(() => {
     document.documentElement.dataset.appearance = appearance
   }, [appearance])
